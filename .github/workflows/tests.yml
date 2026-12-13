@@ -1,0 +1,63 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Build check and engine unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: game.js matches src/
+        run: npm run check-build
+      - name: Engine unit tests
+        run: npm run test:unit
+
+  browser:
+    name: Browser tests (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    needs: unit
+    # Chromium is the required gate. Firefox and WebKit run for coverage but are informational:
+    # without a GPU their frame-rate test can fall below the 20 fps bar.
+    continue-on-error: ${{ matrix.browser != 'chromium' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: |
+          pip install playwright==1.*
+          python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: App tests
+        run: python3 tests/e2e.py ${{ matrix.browser }}
+      - name: Game tests
+        run: python3 tests/e2e_sim.py ${{ matrix.browser }}
+      - name: Accessibility scan (WCAG A/AA)
+        if: matrix.browser == 'chromium'
+        run: |
+          npm install --no-save axe-core@4
+          python3 tests/a11y.py
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.browser }}
+          path: tests/out/
+          if-no-files-found: ignore
