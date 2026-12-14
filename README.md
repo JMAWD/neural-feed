@@ -10,6 +10,9 @@ Built by John Mawdsley together with Claude, as part of an AI-assisted building 
 
 - **Feed**: every morning a scheduled Claude agent researches new AI models, tools, practical tips and multi-agent techniques, writes a briefing, and stores it as a new edition. The app shows the newest edition as channels you open and close (Top 3, Models, Tools, Tips, Try this), each item with its sources.
 - **Learn**: a seven-lesson path on multi-agent work (orchestrators and subagents, parallel agents in git worktrees, review and verification agents, skills and MCP, agents on a Jira backlog, scheduled agents, measuring cost and quality). A new lesson unlocks on Mondays and Thursdays. Progress is saved per person.
+- **Runs on your PC**: open-weight models with their sizes. Each one gets a live badge for the computer you're on: fits fully on the GPU, runs with CPU offload, or too big.
+- **Your rig**: shows what the browser can detect about this computer (GPU model, VRAM looked up from the model, CPU threads, OS) and lets you save named rigs, with sliders for system RAM (8 to 96 GB) and VRAM. Browsers hide exact RAM and VRAM, so the sliders fill the gap. The shared rig list also tells the daily briefing which machines to write local-model tips for.
+- **Quick hits**: one-line items for everything that did not get a full write-up, so nothing is missed.
 - **SIM**: AGENT//SIM, below.
 - **Archive**: every past edition.
 
@@ -41,6 +44,7 @@ The app is a single page published as a Claude artifact. It reads editions from 
 
 ```
 index.html          app shell, feed, learn, archive, styles
+rig.js              hardware detection and model fit (unit tested)
 game.js             AGENT//SIM, built from src/
 src/a_head.js       levels and constants
 src/b_engine.js     deterministic simulation (unit tested)
@@ -54,7 +58,7 @@ After editing anything in `src/`, run `npm run build`. CI fails if `game.js` is 
 ## Tests
 
 ```bash
-npm run test:unit                      # engine rules (Node 20+)
+npm run test:unit                      # engine rules, rig detection and fit (Node 20+)
 pip install playwright && python -m playwright install chromium
 python3 tests/e2e.py chromium          # app: feed, learn, archive, layouts, XSS, malformed data, offline
 python3 tests/e2e_sim.py chromium      # game: missions, objectives, runs, focus, storage, performance

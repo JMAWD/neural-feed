@@ -5,11 +5,18 @@ from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'tests', 'out'); os.makedirs(OUT, exist_ok=True)
 
-def edition(date, num, lesson=1, items=3):
+def edition(date, num, lesson=1, items=3, rich=False):
     sec = lambda key, title: {"key": key, "title": title, "items": [
         {"h": f"{title} item {i+1}", "b": f"Body of {title} {i+1}.", "more": ["More text."],
          "links": [{"label": "Source", "url": "https://example.com/a"}]} for i in range(items)]}
-    s = [sec('top', 'Top 3'), sec('models', 'Models'), sec('tools', 'Tools'), sec('tips', 'Tips'), sec('try', 'Try this')]
+    s = [sec('top', 'Top stories'), sec('models', 'Models'), sec('tools', 'Tools'), sec('tips', 'Tips'), sec('try', 'Try this')]
+    if rich:
+        s.insert(2, {"key": "local", "title": "Runs on your PC", "items": [
+            {"h": "Qwen4-35B-A3B", "b": "Open-weight MoE.", "local": {"params_b": 35, "active_b": 3.8, "ctx": "1M", "license": "Apache 2.0", "runtimes": ["llama.cpp", "Ollama"]}, "links": [{"label": "HF", "url": "https://huggingface.co/x"}]},
+            {"h": "ZAYA1.5-8B", "b": "Small diffusion LM.", "local": {"params_b": 8.8, "active_b": 1.3}},
+            {"h": "Mistral Small 4 24B", "b": "Dense 24B.", "local": {"params_b": 24}},
+            {"h": "Ling-3.2-flash", "b": "Huge MoE.", "local": {"params_b": 560, "active_b": 25}}]})
+        s.append({"key": "quick", "title": "Quick hits", "items": [{"h": f"Quick item {i}", "b": f"One line {i}.", "links": [{"label": "s", "url": "https://example.com/q"}]} for i in range(1, 13)]})
     s[1]['items'].append({"h": "Claude Opus 4.5 deprecated", "b": "API retirement 22 January 2027."})
     return {"date": date, "number": num, "title": f"AI briefing {date}", "docUrl": "https://claude.ai/artifact/x",
             "sections": s, "lesson": {"num": lesson, "total": 7, "title": f"Lesson {lesson}", "time": "45 min",
@@ -45,7 +52,7 @@ MOCK = r"""
       if (m==='error') setTimeout(()=>err({code:'revoked',message:'x'}), 40);
       else if (m!=='hang') setTimeout(()=>{ if(m==='cache') next(snap(true)); next(snap(false)); }, 40);
       window.__push = () => next(snap(false)); return () => {}; } };
-  const db = { collection(){ return q; }, doc(p){ return { get: async()=>({exists: !!fx.progress, data: ()=>fx.progress, metadata:{}}),
+  const db = { collection(){ return q; }, doc(p){ const isRig = /^settings\/rigs$/.test(p); return { get: async()=>{ const v = isRig ? fx.rigs : fx.progress; return {exists: !!v, data: ()=>v, metadata:{}}; },
       set: async(d)=>{ if (fx.writeFail) throw {code:'invalid_argument'}; window.__writes.push({p, d}); } }; } };
   if (fx.mode === 'throw') { window.claude = { use: async () => { throw new Error('boom'); } }; return; }
   window.claude = { use: async (n) => n==='db' ? (fx.mode==='nodb' ? null : db) : n==='user' ? { id: async()=> fx.uid===undefined ? 'u_test' : fx.uid } : null };
@@ -88,10 +95,10 @@ def run(browser_name, only_smoke=False):
             pg.wait_for_selector('#boot', state='detached', timeout=4000)
             assert pg.locator('#live').inner_text() == 'LIVE'
             assert 'edition 002' in pg.locator('#sub').inner_text(), pg.locator('#sub').inner_text()
-            assert pg.locator('main .box').count() == 6
+            assert pg.locator('main .box').count() == 7   # 5 channels + your rig + learn
             assert pg.locator('main .box.open').count() == 1
             assert not errs, errs; pg.screenshot(path=f'{OUT}/{B}-mobile-feed.png'); ctx.close()
-        T('loads newest edition, boot overlay clears, 5 channels + learn, no console errors', t_load)
+        T('loads newest edition, boot overlay clears, 5 channels + rig + learn, no console errors', t_load)
 
         def t_sim():
             ctx, pg, errs = page(base); pg.wait_for_selector('#boot', state='detached', timeout=4000)
@@ -265,6 +272,88 @@ def run(browser_name, only_smoke=False):
             assert not errs, errs; ctx.close()
         T('SIM edges: run disabled on empty plan, locked mid-run, survives tab switch, clear/reset/remove', t_sim_edges)
 
+
+        RIGS = {"rigs": [{"id": "desktop", "name": "Desktop", "gpu": "NVIDIA GeForce RTX 4080 SUPER", "vram_gb": 16, "ram_gb": 16, "unified": False},
+                         {"id": "laptop", "name": "Laptop", "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU", "vram_gb": 6, "ram_gb": 32, "unified": False}]}
+        def rig_page(rigid='desktop', rigs=RIGS, w=390):
+            fx = {"editions": [edition('2026-12-14', 15, rich=True)], "mode": "ok", "rigs": rigs}
+            ctx = b.new_context(viewport={'width': w, 'height': 900}); ctx.route('**/fonts.g*/**', lambda r: r.abort())
+            pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+            pg.add_init_script(MOCK % json.dumps(fx))
+            if rigid: pg.add_init_script("localStorage.setItem('nf.rig', JSON.stringify(%s))" % json.dumps(rigid))
+            pg.goto(url); pg.wait_for_selector('#boot', state='detached', timeout=5000); pg.wait_for_timeout(300)
+            return ctx, pg, errs
+
+        def t_rig_badges():
+            ctx, pg, errs = rig_page()
+            assert pg.locator('#rigchip').inner_text() == 'RIG: DESKTOP'
+            pg.locator('main .box .head', has_text='RUNS ON YOUR PC').click(); pg.wait_for_timeout(700)
+            assert pg.locator('main .fit b').all_inner_texts() == ['OFFLOAD', 'GPU', 'GPU', 'TOO BIG'], pg.locator('main .fit b').all_inner_texts()
+            assert 'CHECKED FOR' in pg.locator('.rigstrip').inner_text() and 'RTX 4080 SUPER' in pg.locator('.rigstrip').inner_text()
+            pg.locator('main .ih', has_text='Qwen4-35B-A3B').click(); pg.wait_for_timeout(100)
+            assert '35B total, 3.8B active' in pg.locator('.specl').inner_text()
+            assert 'Laptop:' in pg.locator('.others').inner_text(), 'other rigs should be shown when an item is open'
+            ctx.close()
+            ctx, pg, errs2 = rig_page('laptop')
+            pg.locator('main .box .head', has_text='RUNS ON YOUR PC').click(); pg.wait_for_timeout(700)
+            got = pg.locator('main .fit b').all_inner_texts()
+            assert got == ['OFFLOAD', 'OFFLOAD', 'OFFLOAD', 'TOO BIG'], got   # 8.8B needs ~6.5 GB at Q4, more than the 4050's 6 GB
+            assert not errs and not errs2, (errs, errs2); ctx.close()
+        T('rig: local models get fit badges for this computer (desktop vs laptop), specs and other rigs shown', t_rig_badges)
+
+        def t_rig_slider():
+            ctx, pg, errs = rig_page()
+            pg.click('#rigchip'); pg.wait_for_timeout(500)
+            sl = pg.locator('#rig-ram')
+            assert sl.get_attribute('min') == '8' and sl.get_attribute('max') == '96', 'RAM slider must run from 8 to 96 GB'
+            assert pg.locator('.spec').count() >= 4, 'detected system specs should be shown'
+            h = sl.element_handle(); before = pg.locator('#rigsum').inner_text()
+            sl.focus()
+            for _ in range(12): pg.keyboard.press('ArrowRight')
+            assert pg.locator('#ramval').inner_text() == '64 GB', pg.locator('#ramval').inner_text()
+            assert h.evaluate('e => e.isConnected'), 'slider must not be rebuilt while dragging'
+            assert pg.locator('.riglist .fit b').all_inner_texts()[0] == 'OFFLOAD'
+            pg.evaluate("(()=>{const e=document.getElementById('rig-vram');e.value='24';e.dispatchEvent(new Event('input',{bubbles:true}));})()")
+            assert pg.locator('.riglist .fit b').all_inner_texts()[0] == 'GPU', pg.locator('.riglist .fit b').all_inner_texts()
+            assert pg.locator('#rigsum').inner_text() != before
+            pg.get_by_role('button', name='SAVE AND USE ON THIS COMPUTER').click(); pg.wait_for_timeout(200)
+            w = [x for x in pg.evaluate('window.__writes') if x['p'] == 'settings/rigs']
+            assert w and w[-1]['d']['rigs'][0]['ram_gb'] == 64 and w[-1]['d']['rigs'][0]['vram_gb'] == 24, w
+            assert json.loads(pg.evaluate("localStorage.getItem('nf.rig')")) == 'desktop'
+            assert not errs, errs; ctx.close()
+        T('rig: RAM slider 8-96 GB and VRAM slider update badges live, save writes the shared rig list', t_rig_slider)
+
+        def t_rig_new_device():
+            ctx, pg, errs = rig_page(rigid=None)
+            assert pg.locator('#rigchip').inner_text() == 'RIG: SET UP'
+            pg.locator('main .box .head', has_text='RUNS ON YOUR PC').click(); pg.wait_for_timeout(600)
+            assert pg.locator('main .fit b').first.inner_text() == 'RIG?'
+            pg.click('#rigchip'); pg.wait_for_timeout(400)
+            pg.fill('#rig-name', 'Work laptop'); pg.get_by_role('button', name='SAVE AS NEW RIG').click(); pg.wait_for_timeout(200)
+            assert pg.locator('#rigchip').inner_text() == 'RIG: WORK LAPTOP'
+            ids = [r['id'] for r in pg.evaluate('window.__writes')[-1]['d']['rigs']]
+            assert ids == ['desktop', 'laptop', 'work-laptop'], ids
+            assert not errs, errs; ctx.close()
+        T('rig: a new computer starts unset, can be saved as a new rig without touching the others', t_rig_new_device)
+
+        def t_rig_hostile():
+            bad = {"rigs": [{"id": "<img src=x onerror=window.__xss=1>", "name": "<script>window.__xss=2</script>", "gpu": "<b>x</b>", "vram_gb": "lots", "ram_gb": -5},
+                            None, 5, {"name": "no id"}, {"id": "ok", "name": "OK", "vram_gb": 1e9, "ram_gb": 32}]}
+            ctx, pg, errs = rig_page('ok', bad)
+            pg.click('#rigchip'); pg.wait_for_timeout(500)
+            assert pg.evaluate('window.__xss') is None
+            assert pg.locator('.rigchip').count() == 3, pg.locator('.rigchip').all_inner_texts()
+            assert not errs, errs; ctx.close()
+        T('rig: hostile rig data stays text and bad entries are dropped', t_rig_hostile)
+
+        def t_quick():
+            ctx, pg, errs = rig_page()
+            pg.locator('main .box .head', has_text='QUICK HITS').click(); pg.wait_for_timeout(600)
+            assert pg.locator('.quick li').count() == 12
+            assert pg.locator('.quick li a').first.get_attribute('href') == 'https://example.com/q'
+            assert pg.locator('main .box').count() == 9, pg.locator('main .box').count()   # 7 channels + your rig + learn
+            assert not errs, errs; ctx.close()
+        T('quick hits show every item as a flat list; the rig channel is always there', t_quick)
         def t_perf():
             eds = [edition(f'2025-{(i//28)%12+1:02d}-{i%28+1:02d}', i+1, items=25) for i in range(200)]
             ctx, pg, errs = page({"editions": eds, "mode": "ok"}, 1440, 900); pg.wait_for_selector('#boot', state='detached', timeout=5000)
@@ -278,7 +367,7 @@ def run(browser_name, only_smoke=False):
         def t_freeze():
             ctx, pg, errs = page({"editions": [MALFORMED[4]], "mode": "ok"}); pg.wait_for_timeout(600)
             t0 = time.time(); pg.click('nav button[data-tab=learn]'); pg.click('nav button[data-tab=feed]'); dt = time.time() - t0
-            assert dt < 2, f'{dt:.1f}s'; assert pg.locator('main .box').count() == 1, pg.locator('main .box').count()  # 1 valid section; lesson with num 1e9 is rejected
+            assert dt < 2, f'{dt:.1f}s'; assert pg.locator('main .box').count() == 2, pg.locator('main .box').count()  # 1 valid section + the rig channel; lesson with num 1e9 is rejected
             assert 'Lundefined' not in pg.locator('main').inner_text(); assert not errs, errs; ctx.close()
         T('hostile lesson (num 1e9, 100k plan) and null sections: no freeze, valid sections still render', t_freeze)
 
