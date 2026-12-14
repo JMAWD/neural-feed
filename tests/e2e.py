@@ -154,8 +154,8 @@ def run(browser_name, only_smoke=False):
             ctx, pg, errs = page(base, 1440, 900); pg.wait_for_selector('#boot', state='detached', timeout=4000)
             assert pg.locator('.gauge').is_visible(); assert pg.locator('#side button').count() == 2
             assert pg.locator('.md .detail .pane-title').count() == 1
-            pg.locator('.md .col .box .head').nth(2).click(); pg.wait_for_timeout(600)
-            assert pg.locator('.md .detail .pane-title').inner_text() == 'TOOLS'
+            pg.locator('.md .col .box .head').nth(2).click()
+            pg.wait_for_function("document.querySelector('.md .detail .pane-title')?.textContent === 'TOOLS'", timeout=5000)
             pg.screenshot(path=f'{OUT}/{B}-desktop-feed.png')
             pg.click('nav button[data-tab=learn]'); assert pg.locator('.md .detail .lesson').count() == 1
             pg.click('nav button[data-tab=sim]'); pg.screenshot(path=f'{OUT}/{B}-desktop-sim.png', full_page=True)
