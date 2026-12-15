@@ -6,6 +6,12 @@ Built by John Mawdsley together with Claude, as part of an AI-assisted building 
 
 ![tests](https://github.com/JMAWD/neural-feed/actions/workflows/tests.yml/badge.svg)
 
+## Demo
+
+[![Watch the 85 second demo](docs/demo-poster.jpg)](docs/demo.mp4)
+
+[Watch the demo (MP4, 1440p, 85 s)](docs/demo.mp4). Real app footage of the 15 Dec 2026 edition: the feed, the rig check, local model fit, and AGENT//SIM solo vs team.
+
 ## What it does
 
 - **Feed**: every morning a scheduled Claude agent researches new AI models, tools, practical tips and multi-agent techniques, writes a briefing, and stores it as a new edition. The app shows the newest edition as channels you open and close (Top 3, Models, Tools, Tips, Try this), each item with its sources.
