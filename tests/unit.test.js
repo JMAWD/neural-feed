@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 global.window = { matchMedia: () => ({ matches: false }) };
 require('../game.js');
-const { simulate, autoPlan, LEVELS } = window.AgentSim._t;
+const { simulate, autoPlan, LEVELS, REASONS, FOR_REAL, normSetup } = window.AgentSim._t;
 const L = id => LEVELS.find(l => l.id === id);
 const A = (t, extra = {}) => ({ t, lane: 0, ...extra });
 
@@ -124,4 +124,49 @@ test('simulation is deterministic', () => {
     const p = autoPlan(lv);
     assert.deepEqual(simulate(lv, p, m), simulate(lv, p, m));
   }
+});
+
+// ---- v3: calls, team setup, Tangled line ----
+test('every mission has a valid call answer and a for-real card', () => {
+  for (const lv of LEVELS) {
+    assert.ok(['solo', 'team'].includes(lv.expect), lv.id);
+    assert.ok(REASONS.some(r => r[0] === lv.reason), lv.id);
+    assert.ok(FOR_REAL[lv.id] && FOR_REAL[lv.id].code, lv.id);
+  }
+  assert.equal(new Set(LEVELS.map(l => l.reason)).size, LEVELS.length, 'each mission teaches a different reason');
+});
+test('Tangled line: solo fits and wins, the team fails on lost hand-off detail', () => {
+  const lv = L('tangle'), p = autoPlan(lv);
+  assert.equal(p.length, 14);
+  const s = simulate(lv, p, 'solo'), t = simulate(lv, p, 'team');
+  assert.ok(s.ok); assert.equal(s.errors, 0);
+  assert.equal(t.ok, false); assert.ok(t.stale > 0);
+  assert.ok(t.time > s.time && t.tokens > s.tokens);
+});
+test('recommended setup gives the same result as no setup', () => {
+  for (const lv of LEVELS) { const p = autoPlan(lv);
+    const a = simulate(lv, p, 'team'), b = simulate(lv, p, 'team', { state: true, done: true, scoped: true, insp: true });
+    assert.deepEqual([a.ok, a.time, a.tokens, a.errors], [b.ok, b.time, b.tokens, b.errors], lv.id); }
+});
+test('setup: no state in the brief breaks the team', () => {
+  const lv = L('long'), t = simulate(lv, autoPlan(lv), 'team', { state: false });
+  assert.equal(t.ok, false); assert.ok(t.stale > 0);
+});
+test('setup: no done condition makes agents keep working and fail', () => {
+  const lv = L('long'), t = simulate(lv, autoPlan(lv), 'team', { done: false });
+  assert.equal(t.ok, false); assert.ok(t.extra > 0);
+  assert.ok(t.frames.some(f => f.acts.some(x => x.i === -1 && /kept working/.test(x.ev.msg))));
+});
+test('setup: shared context makes the team overflow like one agent', () => {
+  const lv = L('long'), t = simulate(lv, autoPlan(lv), 'team', { scoped: false });
+  assert.equal(t.ok, false); assert.ok(t.ctxBotch > 0);
+});
+test('setup: no separate inspector misses the crack', () => {
+  const lv = L('leak'), t = simulate(lv, autoPlan(lv), 'team', { insp: false });
+  assert.equal(t.ok, false);
+  assert.ok(t.frames.some(f => f.acts.some(x => x.a.t === 'INSPECT' && x.agent === 'pipe')));
+});
+test('normSetup ignores junk', () => {
+  assert.deepEqual(normSetup({ state: 'no', done: false, x: 1 }), { state: true, done: false, scoped: true, insp: true });
+  assert.deepEqual(normSetup(null), { state: true, done: true, scoped: true, insp: true });
 });
