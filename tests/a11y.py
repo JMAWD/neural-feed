@@ -13,6 +13,8 @@ with sync_playwright() as p:
       pg.click(f'nav button[data-tab={tab}]');pg.wait_for_timeout(700);pg.add_script_tag(content=AXE)
       r=pg.evaluate("async()=>{const r=await axe.run(document,{runOnly:['wcag2a','wcag2aa']});return r.violations.map(v=>({id:v.id,impact:v.impact,n:v.nodes.length,ex:v.nodes[0].target.join(' '),msg:(v.nodes[0].failureSummary||'').slice(0,160)}))}")
       out[f'{w}-{tab}']=r
+    pg.click('[data-k=tvtop]');pg.wait_for_timeout(900)
+    out[f'{w}-tv']=pg.evaluate("async()=>{const r=await axe.run(document,{runOnly:['wcag2a','wcag2aa']});return r.violations.map(v=>({id:v.id,impact:v.impact,n:v.nodes.length,ex:v.nodes[0].target.join(' '),msg:(v.nodes[0].failureSummary||'').slice(0,160)}))}")
     ctx.close()
 for k,v in out.items(): print(k, [(x['id'],x['impact'],x['n'],x['ex']) for x in v] or 'clean')
 sys.exit(1 if any(out.values()) else 0)

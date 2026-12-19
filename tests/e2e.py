@@ -398,6 +398,37 @@ def run(browser_name, only_smoke=False):
             ctx.close()
         T('focus stays on the control after rebuilds; steps announce removal; nav has aria-current', t_focus)
 
+        def t_tv():
+            fx = {"editions": [edition('2026-12-01', 2, lesson=2, items=3, rich=True), edition('2026-11-30', 1)], "mode": "ok"}
+            ctx, pg, errs = page(fx, w=1920, h=1080, reduced=True)
+            pg.locator('[data-k=tvtop]').click()
+            assert pg.locator('#tv[role=dialog]').is_visible()
+            assert pg.evaluate('location.hash') == '#tv'
+            on = pg.locator('.tv-ch[aria-checked=true]').count(); total = pg.locator('.tv-ch').count()
+            assert total >= 5 and on >= 1, (on, total)
+            first = pg.locator('.tv-h').inner_text()
+            n0 = int(pg.locator('.tv-count').inner_text().split('/')[1].split()[0])
+            pg.keyboard.press('ArrowRight'); assert pg.locator('.tv-h').inner_text() != first
+            assert pg.locator('.tv-count').inner_text().startswith('STORY 2 /')
+            pg.keyboard.press('ArrowLeft'); assert pg.locator('.tv-h').inner_text() == first
+            pg.locator('.tv-ch[aria-checked=true]').first.click()
+            n1 = int(pg.locator('.tv-count').inner_text().split('/')[1].split()[0]); assert n1 < n0, (n0, n1)
+            pg.locator('[data-k=tv-pause]').click(); assert 'PAUSED' in pg.locator('.tv-state').inner_text()
+            h = pg.locator('.tv-h').inner_text(); pg.wait_for_timeout(1500); assert pg.locator('.tv-h').inner_text() == h, 'paused stays put'
+            pg.locator('[data-k=tv-pause]').click(); pg.locator('[data-k=tvpace-10]').click()
+            assert pg.locator('[data-k=tvpace-10]').get_attribute('aria-pressed') == 'true'
+            pg.wait_for_timeout(10700); assert pg.locator('.tv-h').inner_text() != h, 'advances after 10 s'
+            assert pg.locator('.tv-stage').bounding_box()['height'] <= 1080
+            rail = pg.locator('.tv-rail'); assert pg.evaluate('e=>e.scrollHeight<=e.clientHeight+1', rail.element_handle()), 'rail fits a 1080p screen'
+            pg.reload(); pg.wait_for_timeout(600)
+            assert pg.locator('#tv').count() == 1, '#tv opens TV mode on load'
+            assert pg.locator('[data-k=tvpace-10]').get_attribute('aria-pressed') == 'true', 'pace remembered'
+            assert pg.locator('.tv-ch[aria-checked=true]').count() == on - 1, 'channel choice remembered'
+            pg.keyboard.press('Escape'); assert pg.locator('#tv').count() == 0 and pg.evaluate('location.hash') == ''
+            assert pg.locator('#main').is_visible()
+            assert not errs, errs; ctx.close()
+        T('TV mode: opens from header, rotates, channels and pace persist, #tv deep link, Esc exits', t_tv)
+
         b.close()
     srv.shutdown()
 

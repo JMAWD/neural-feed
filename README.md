@@ -74,3 +74,13 @@ npm install --no-save axe-core@4 && python3 tests/a11y.py   # WCAG A/AA scan of 
 ```
 
 GitHub Actions runs all of this on every push and pull request. Chromium is the required gate; Firefox and WebKit also run, as informational jobs.
+
+## TV mode
+
+Press **▶ TV** in the header (or open the app with `#tv` at the end of the link) to turn it into a full-screen news wall for a big screen, like a corridor TV at a university.
+
+- The channel picker moves into a slim rail on the left. Tick the channels you want on air; the choice is remembered on that screen.
+- One story at a time fills the screen: headline, summary, key points, and a QR code to the source so people can read more on their phone.
+- Stories rotate on a timer (AUTO scales with story length, or 10 s / 20 s), with a progress bar, an up-next list, a clock and a Quick hits ticker along the bottom.
+- It always plays the newest edition and switches by itself when the next morning's edition lands.
+- Keys: ← → to step, Space to pause, Esc to leave. FULL SCREEN hides the browser chrome.
