@@ -28,9 +28,9 @@ function makeStage(host){
  function resize(){const w=host.clientWidth||LW;cssW=w;scale=w/LW;dpr=Math.min(window.devicePixelRatio||1,2);const h=LH*(lv?lv.lanes.length:1)*scale;
   cv.style.height=h+'px';cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);bg=null;draw();}
  /* drones */
- function setCrew(mode,plan){drones=[];lastDrone=lv.lanes.map(()=>null);
+ function setCrew(mode,plan,cfg){drones=[];lastDrone=lv.lanes.map(()=>null);
   if(mode==='solo'){const [x,y]=homeOf('solo',G[0]);drones.push({key:'solo',lane:0,x,y,tx:x,ty:y,ctx:0,glitch:0,act:0});}
-  else lv.lanes.forEach((_,li)=>{const used=new Set(plan.filter(a=>a.lane===li).map(a=>ACT[a.t][0]));['valve','pipe','cart','dump','insp'].forEach(k=>{if(!used.has(k))return;const [x,y]=homeOf(k,G[li]);drones.push({key:k,lane:li,x,y,tx:x,ty:y,ctx:0,glitch:0,act:0});});});
+  else lv.lanes.forEach((_,li)=>{const used=new Set(plan.filter(a=>a.lane===li).map(a=>agentOf(a,cfg)));['valve','pipe','cart','dump','insp'].forEach(k=>{if(!used.has(k))return;const [x,y]=homeOf(k,G[li]);drones.push({key:k,lane:li,x,y,tx:x,ty:y,ctx:0,glitch:0,act:0});});});
   if(!running)draw();}
  function droneFor(agent,lane){return drones.find(d=>d.key==='solo')||drones.find(d=>d.key===agent&&d.lane===lane);}
  function spot(a){const g=G[a.lane];switch(a.t){

@@ -20,7 +20,15 @@ Phone and desktop layouts, keyboard accessible, and every animation turns off un
 
 ## AGENT//SIM
 
-You are the orchestrator. Write one program for a small liquid plant (valve, pipes, carts), then run it twice: with one **solo** agent doing every step, and with a **team** of specialist agents (valve, pipe, cart, dump, inspector). Compare time, tokens and mistakes.
+You are the orchestrator. Five missions, each built around one reason to use (or not use) a team.
+
+1. **Make your call.** Before running anything, pick one agent or a team, and the reason why. You score for the right setup and the right reason (YOUR CALLS x/10).
+2. **Set up the team.** Four switches that mirror real agent setup: the brief says what just happened, the brief says when it's done, each agent sees only its own context, and a separate inspector checks the work. Turn one off and the team fails in the way real teams fail.
+3. **Run it twice and compare.** Then the debrief shows **Do this for real**: the same pattern as a real setup (a subagent file, a reviewer, git worktrees, or one well-briefed agent), plus a rule of thumb for when a team pays off.
+
+Mission 05, **Tangled line**, is the one where the team loses: every step depends on the last, so hand-offs only add cost and lose detail.
+
+Under the hood: write one program for a small liquid plant (valve, pipes, carts), then run it twice: with one **solo** agent doing every step, and with a **team** of specialist agents (valve, pipe, cart, dump, inspector). Compare time, tokens and mistakes.
 
 The rules model real trade-offs:
 

@@ -41,7 +41,8 @@ MALFORMED = [
     {"date": "2026-12-07", "number": 7, "sections": [], "lesson": "string"},
 ]
 
-MOCK = r"""
+MOCK = r"""try{if(!localStorage.getItem('agentsim.calls'))localStorage.setItem('agentsim.calls',JSON.stringify({short:{setup:'solo',reason:'small'},long:{setup:'team',reason:'overflow'},twin:{setup:'team',reason:'split'},leak:{setup:'team',reason:'review'},tangle:{setup:'solo',reason:'coupled'}}))}catch(e){}
+
 (() => {
   const fx = window.__fx = %s; window.__writes = []; window.__subs = 0;
   const sorted = () => (fx.editions||[]).slice().sort((a,b)=> String(b.date||'') < String(a.date||'') ? -1 : 1);
