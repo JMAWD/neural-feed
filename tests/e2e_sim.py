@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright
 RAF_PROBE = """(() => { window.__raf = 0; const o = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (cb) => { window.__raf++; return o(cb); }; })();"""
 SHORT = ['Cart in', 'Turn pipe 1', 'Open valve', 'Close valve', 'Next cart', 'Open valve', 'Close valve', 'Empty cart 1']
+CALLS = {k: {'setup': 'team', 'reason': 'split'} for k in ['short', 'long', 'twin', 'leak', 'tangle']}
 R = []
 def rec(n, ok, d=''):
     R.append((n, ok, d)); print(('PASS ' if ok else 'FAIL ') + n + ((' -- ' + d) if d else ''), flush=True)
@@ -16,15 +17,19 @@ def main(bn):
     fx = {"editions": [e2e.edition('2026-11-30', 1)], "mode": "ok"}
     with sync_playwright() as p:
         b = getattr(p, bn).launch()
-        def open_sim(w=390, h=844, reduced=False, storage=None, ctx=None, intro=False):
+        def open_sim(w=390, h=844, reduced=False, storage=None, ctx=None, intro=False, nocalls=False):
             ctx = ctx or b.new_context(viewport={'width': w, 'height': h}, reduced_motion='reduce' if reduced else 'no-preference')
             ctx.route('**/fonts.g*/**', lambda r: r.abort())
             pg = ctx.new_page(); errs = []
             pg.on('pageerror', lambda e: errs.append(str(e)))
             pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'font' not in m.text and 'ERR_' not in m.text else None)
-            pg.add_init_script(RAF_PROBE); pg.add_init_script(e2e.MOCK % json.dumps(fx))
+            pg.add_init_script(RAF_PROBE); mock = e2e.MOCK % json.dumps(fx)
+            if nocalls: mock = mock.replace("if(!localStorage.getItem('agentsim.calls'))", 'if(false)')
+            pg.add_init_script(mock)
             if storage is not None: pg.add_init_script('try{%s}catch(e){}' % ''.join(f'localStorage.setItem({json.dumps(k)},{json.dumps(v)});' for k, v in storage.items()))
             elif not intro: pg.add_init_script("try{localStorage.setItem('agentsim.intro','1')}catch(e){}")
+            if storage is None or 'agentsim.calls' not in (storage or {}):
+                if not nocalls: pg.add_init_script("try{if(!localStorage.getItem('agentsim.calls'))localStorage.setItem('agentsim.calls',%s)}catch(e){}" % json.dumps(json.dumps(CALLS)))
             pg.goto(url)
             if not reduced: pg.wait_for_selector('#boot', state='detached', timeout=6000)
             else: pg.wait_for_timeout(300)
@@ -130,10 +135,10 @@ def main(bn):
         def t_tamper():
             ctx, pg, errs = open_sim(storage={'agentsim.intro': '{"x":1}', 'agentsim.res': json.dumps({"short": {"solo": "<img src=x onerror=window.__xss=1>", "team": None}, "__proto__": {"polluted": True}, "long": "garbage"})})
             assert pg.evaluate('window.__xss') is None; assert pg.evaluate('({}).polluted') is None
-            assert pg.locator('.sim-lv').count() == 4
+            assert pg.locator('.sim-lv').count() == 5
             ctx.close()
             ctx, pg, errs2 = open_sim(storage={'agentsim.res': '{not json'})
-            assert pg.locator('.sim-lv').count() == 4; ctx.close()
+            assert pg.locator('.sim-lv').count() == 5; ctx.close()
             for bad in ('"abc"', '5', 'true', '[1,2]', '{"long":"x","short":[1]}'):
                 ctx, pg, e3 = open_sim(storage={'agentsim.res': bad}); pg.locator('.sim-lv').nth(1).click()
                 pg.get_by_role('button', name='RUN TEAM').click(); pg.get_by_role('button', name='SKIP').click()
@@ -142,6 +147,68 @@ def main(bn):
                 assert not e3, (bad, e3); ctx.close()
             assert not errs and not errs2, (errs, errs2)
         T('tampered or corrupt localStorage: no script runs, no prototype pollution, game still loads', t_tamper)
+
+        def t_tamper_calls():
+            for bad in ('"abc"', '[1]', '{"short":{"setup":"<b>x</b>","reason":"small"},"long":{"setup":"team","reason":"nope"}}', '{not json'):
+                ctx, pg, e = open_sim(storage={'agentsim.intro': '1', 'agentsim.calls': bad, 'agentsim.setup': '{"state":"x","done":7}'})
+                assert pg.locator('.sim-call:not(.locked)').count() == 1, f'call panel should show with stored {bad}'
+                assert pg.locator('.sim-tog[aria-checked=false]').count() == 0, 'junk setup should fall back to recommended'
+                assert not e, (bad, e); ctx.close()
+        T('tampered calls and setup in localStorage fall back safely', t_tamper_calls)
+
+        def t_call_flow():
+            ctx, pg, errs = open_sim(nocalls=True)
+            pg.locator('.sim-lv').nth(1).click()
+            assert pg.locator('[data-k=run-team]').is_disabled(), 'runs wait for a call'
+            assert 'Make your call first' in pg.locator('.sim-ctrl').inner_text()
+            assert pg.locator('[data-k=call-lock]').is_disabled()
+            pg.locator('[data-k=call-team]').click(); pg.locator('[data-k=reason-split]').click(); pg.locator('[data-k=call-lock]').click()
+            assert pg.locator('.sim-call.locked').count() == 1 and not pg.locator('[data-k=run-team]').is_disabled()
+            pg.get_by_role('button', name='RUN SOLO').click(); pg.get_by_role('button', name='SKIP').click()
+            assert pg.locator('.sim-cres').count() == 0, 'call is only scored after both runs'
+            pg.get_by_role('button', name='RUN TEAM').click(); pg.get_by_role('button', name='SKIP').click()
+            txt = pg.locator('.sim-cres').inner_text(); assert '1/2' in txt and 'context' in txt.lower(), txt
+            assert pg.locator('.sim-forreal pre').count() == 1 and 'folder-refactor' in pg.locator('.sim-forreal').inner_text()
+            assert pg.locator('.sim-res .sim-rules').count() == 1
+            assert 'YOUR CALLS 1/10' in pg.locator('.sim-score').inner_text()
+            pg.reload(); pg.wait_for_selector('#boot', state='detached', timeout=6000); pg.click('nav button[data-tab=sim]')
+            assert 'YOUR CALLS 1/10' in pg.locator('.sim-score').inner_text(), 'score persists'
+            assert 'CALL 1/2' in pg.locator('.sim-lv').nth(1).inner_text()
+            pg.locator('.sim-lv').nth(2).click(); pg.locator('[data-k=call-skip]').click()
+            assert not pg.locator('[data-k=run-team]').is_disabled(), 'skipping the call unlocks the runs'
+            assert not errs, errs; ctx.close()
+        T('make a call, lock it, runs unlock, scored after both runs, persists', t_call_flow)
+
+        def t_setup():
+            ctx, pg, errs = open_sim(w=1400, h=900)
+            pg.locator('.sim-lv').nth(1).click()
+            assert pg.locator('.sim-role').count() == 4, pg.locator('.sim-role').count()
+            pg.get_by_role('button', name='RUN TEAM').click(); pg.get_by_role('button', name='SKIP').click()
+            assert pg.locator('.sim-card.ok').count() == 1
+            pg.locator('[data-k=setup-scoped]').click()
+            assert pg.locator('[data-k=setup-scoped]').get_attribute('aria-checked') == 'false'
+            assert pg.locator('.sim-card.ok').count() == 0, 'changing setup clears the team result'
+            pg.get_by_role('button', name='RUN TEAM').click(); pg.get_by_role('button', name='SKIP').click()
+            assert 'FAILED' in pg.locator('.stage-cap').inner_text()
+            pg.get_by_role('button', name='RUN SOLO').click(); pg.get_by_role('button', name='SKIP').click()
+            v = pg.locator('.sim-verdict').inner_text(); assert 'how it was set up' in v, v
+            pg.locator('[data-k=setup-reset]').click(); assert pg.locator('.sim-tog[aria-checked=false]').count() == 0
+            pg.locator('[data-k=setup-insp]').click(); pg.locator('.sim-lv').nth(3).click()
+            assert 'inspect' in pg.locator('.sim-roster').inner_text().lower() and 'Inspector' not in pg.locator('.sim-roster').inner_text()
+            pg.get_by_role('button', name='RUN TEAM').click(); pg.get_by_role('button', name='SKIP').click()
+            assert 'FAILED' in pg.locator('.stage-cap').inner_text()
+            assert not errs, errs; ctx.close()
+        T('team setup: toggles change the roster, break the team, and explain why', t_setup)
+
+        def t_tangle():
+            ctx, pg, errs = open_sim()
+            pg.locator('.sim-lv').nth(4).click()
+            pg.get_by_role('button', name='RUN SOLO').click(); pg.get_by_role('button', name='SKIP').click()
+            pg.get_by_role('button', name='RUN TEAM').click(); pg.get_by_role('button', name='SKIP').click()
+            assert 'SOLO WINS' in pg.locator('.sim-win').inner_text()
+            assert 'lost information' in pg.locator('.sim-card.fail').inner_text()
+            assert not errs, errs; ctx.close()
+        T('Tangled line: the team loses', t_tangle)
 
         def t_idle():
             ctx, pg, errs = open_sim(); build_short(pg); pg.get_by_role('button', name='RUN TEAM').click(); pg.get_by_role('button', name='SKIP').click()

@@ -18,44 +18,71 @@ const LEVELS=[
  {id:'short',name:'Short job',lesson:1,real:'Like fixing one small bug',
   story:'A short, well-defined job. Get liquid into cart 1 and cart 2, then empty cart 1. You write the program: tap the actions below in the order they should happen.',
   hint:'Bring a cart in and turn the pipe into line before you open the valve. Close the valve before any cart moves.',
-  lanes:[{pipes:[false],carts:3,leak:-1,fill:[0,1],dump:[0]}],prefill:false,expect:'solo',
+  lanes:[{pipes:[false],carts:3,leak:-1,fill:[0,1],dump:[0]}],prefill:false,expect:'solo',reason:'small',
   verdict:'Solo wins. The whole job fits easily in one agent’s context, so splitting it only adds hand-offs: every brief costs time and tokens and buys nothing.',
   takeaway:'For a small, bounded task, use one agent. Research in the first briefing found subagents made short coding tasks worse.'},
  {id:'long',name:'Long plant',lesson:1,real:'Like a big multi-file refactor',
   story:'Same kind of job, much longer: three pipes, six carts. The program is already written. Run it with one agent, then with a team, and watch the solo agent’s context ring.',
-  lanes:[{pipes:[false,true,false],carts:6,leak:-1,fill:[0,1,2,3,4,5],dump:[0]}],prefill:true,expect:'team',
+  lanes:[{pipes:[false,true,false],carts:6,leak:-1,fill:[0,1,2,3,4,5],dump:[0]}],prefill:true,expect:'team',reason:'overflow',
   verdict:'Team wins, even though it is slower. The solo agent’s context overflows after step 14 and it starts dropping steps, so carts overflow. Each team agent only holds its own part of the job and stays under its limit. The team is also cheaper, because the solo agent re-reads its whole growing history on every step.',
   takeaway:'Split long jobs so no single agent has to hold everything. Splitting buys headroom, not infinity: pad the plan far enough and a team agent overflows too.'},
  {id:'twin',name:'Twin lines',lesson:2,real:'Like two features in separate files',
   story:'Two separate lines that share nothing. One cart each. A solo agent has to do line A and then line B. A team can put a crew on each line at once.',
-  lanes:[{pipes:[false],carts:2,leak:-1,fill:[0],dump:[]},{pipes:[false],carts:2,leak:-1,fill:[0],dump:[]}],prefill:true,expect:'team',
+  lanes:[{pipes:[false],carts:2,leak:-1,fill:[0],dump:[]},{pipes:[false],carts:2,leak:-1,fill:[0],dump:[]}],prefill:true,expect:'team',reason:'split',
   verdict:'Team wins on time. The lines are independent, so two crews work them in parallel while the solo agent has to finish line A before it can start line B.',
   takeaway:'Run agents in parallel only when the work truly splits, with no shared files or shared valve. That is Lesson 2: parallel agents in separate worktrees.'},
  {id:'leak',name:'Hidden leak',lesson:3,real:'Like a subtle bug in your own code',
   story:'Pipe 2 has a hairline crack nobody has spotted. The program inspects the pipes before opening the valve. The question is who does the inspecting.',
-  lanes:[{pipes:[false,true],carts:2,leak:1,fill:[0],dump:[]}],prefill:true,expect:'team',
+  lanes:[{pipes:[false,true],carts:2,leak:1,fill:[0],dump:[]}],prefill:true,expect:'team',reason:'review',
   verdict:'Team wins. The solo agent checks its own pipework and sees what it expects to see. A separate Inspector with fresh eyes finds the crack and patches it before the valve opens.',
-  takeaway:'Have a separate agent review the work, with only the spec and the result in front of it. That is Lesson 3: review agents.'}
+  takeaway:'Have a separate agent review the work, with only the spec and the result in front of it. That is Lesson 3: review agents.'},
+ {id:'tangle',name:'Tangled line',lesson:1,real:'Like a fiddly change where each step depends on the last',
+  story:'One line, four carts, and every step depends on exactly how the last step left the plant. The valve agent has to know where the cart is. The cart agent has to know the valve is shut. Nothing can happen at the same time.',
+  lanes:[{pipes:[false,true],carts:4,leak:-1,fill:[0,1,2,3],dump:[0],coupled:true}],prefill:true,expect:'solo',reason:'coupled',
+  verdict:'Solo wins, and the team fails. The job fits in one agent’s context and nothing can run in parallel. The team hands off on almost every step, each hand-off costs time and tokens, and on a job this tangled every few briefs lose a detail, so steps get missed.',
+  takeaway:'When each step depends on the one before, keep it in one agent. A team only pays off when the work really splits.'}
 ];
+
+const REASONS=[['small','The job is small enough for one agent'],['overflow','It is too long for one agent’s context'],['split','The work splits into parts that share nothing'],['review','It needs fresh eyes to catch a mistake'],['coupled','Every step depends on the one before']];
+const SETUP_INFO=[
+ ['state','Brief says what just happened','Each hand-off tells the next agent the current state of the plant.','Hand-offs lose information. Agents act on old facts.'],
+ ['done','Brief says when it’s done','Each agent knows exactly when its part is finished.','Agents keep working after their part is finished.'],
+ ['scoped','Own context only','Each agent sees only its own part, not the whole history.','Every agent reads the whole job, so the team overflows like one agent.'],
+ ['insp','Separate inspector','Checks are done by an agent that did not do the work.','The pipe agent checks its own work and sees what it expects.']];
+const FOR_REAL={
+ short:{task:'One clear bug fix or a small feature.',how:'One agent and one good prompt. Say what to change, where, and what done looks like.',file:'prompt',code:'Fix the date parsing bug in src/invoice.ts.\nDone when: tests/invoice.test.ts passes and no other test breaks.\nOnly change src/invoice.ts.'},
+ long:{task:'A refactor across many files, too big for one agent’s context.',how:'The main agent plans and splits the work by folder. Each folder goes to a subagent with its own brief. The main agent merges and runs the tests.',file:'.claude/agents/folder-refactor.md',code:'---\nname: folder-refactor\ndescription: Moves one folder to the new API client. Use for one folder at a time.\ntools: Read, Edit, Grep, Bash\n---\nYou own one folder, named in your brief. Only change files in it.\nYour brief tells you what the last agent changed.\nDone when: the folder builds and its tests pass.\nReport back the files you changed, nothing else.'},
+ twin:{task:'Two features that touch different files.',how:'Give each feature its own git worktree and its own agent session, running at the same time. Merge each branch when its tests pass. Only do this when the parts share no files.',file:'terminal',code:'git worktree add ../feat-search -b feat-search\ngit worktree add ../feat-export -b feat-export\n# open one agent session in each folder,\n# each with its own brief and done condition'},
+ leak:{task:'Any change that matters, before you merge it.',how:'A reviewer subagent that did not write the code. It gets the spec and the diff, nothing else, and it can read but not edit.',file:'.claude/agents/reviewer.md',code:'---\nname: reviewer\ndescription: Reviews a change against its spec. Use after every change, before merge.\ntools: Read, Grep, Bash\n---\nYou did not write this code. You get the spec and the diff.\nRun the tests. List what the spec asks for that the diff misses,\nand anything that looks wrong. Do not edit files.'},
+ tangle:{task:'A delicate change where each step depends on the one before, like a database migration.',how:'One agent in one session. Make it plan first, keep a checklist, and check each result before the next step. Add a reviewer at the end if it matters.',file:'prompt',code:'Plan the migration first and show me the steps.\nThen do them in order in this session.\nAfter each step, check the result before you start the next one.\nStop and ask me if a check fails.'}};
 function lab(lv,a){return (lv.lanes.length>1?['A','B'][a.lane]+' · ':'')+ACT[a.t][1]+((a.t==='ROT'||a.t==='DUMP')?' '+(a.k+1):'');}
 function autoPlan(lv){const p=[];lv.lanes.forEach((ln,li)=>{p.push({t:'CART_IN',lane:li});ln.pipes.forEach((ok,k)=>{if(!ok)p.push({t:'ROT',k,lane:li});});if(ln.leak>=0)p.push({t:'INSPECT',lane:li});ln.fill.forEach((c,j)=>{p.push({t:'OPEN',lane:li},{t:'CLOSE',lane:li});if(j<ln.fill.length-1)p.push({t:'NEXT',lane:li});});ln.dump.forEach(k=>p.push({t:'DUMP',k,lane:li}));});return p;}
 function palette(lv){const p=[];lv.lanes.forEach((ln,li)=>{p.push({t:'CART_IN',lane:li});ln.pipes.forEach((_,k)=>p.push({t:'ROT',k,lane:li}));if(ln.leak>=0)p.push({t:'INSPECT',lane:li});p.push({t:'OPEN',lane:li},{t:'CLOSE',lane:li},{t:'NEXT',lane:li});for(let k=0;k<ln.carts;k++)p.push({t:'DUMP',k,lane:li});});return p;}
 
+/* ---------- team setup ---------- */
+// The four settings you choose when you set up a real team of agents. All on is the recommended setup.
+const SETUP_KEYS=['state','done','scoped','insp'];
+const DEFAULT_SETUP={state:true,done:true,scoped:true,insp:true};
+function normSetup(c){const o=Object.assign({},DEFAULT_SETUP);if(c&&typeof c==='object')SETUP_KEYS.forEach(k=>{if(typeof c[k]==='boolean')o[k]=c[k];});return o;}
+function agentOf(a,cfg){return (a.t==='INSPECT'&&cfg&&cfg.insp===false)?'pipe':ACT[a.t][0];}
+const NAME={solo:'Solo agent',valve:'Valve agent',pipe:'Pipe agent',cart:'Cart agent',dump:'Dump agent',insp:'Inspector'};
+
 /* ---------- simulation ---------- */
 function initLanes(lv){return lv.lanes.map(ln=>({pipes:ln.pipes.slice(),open:false,pos:-1,carts:Array.from({length:ln.carts},()=>({fill:0,full:false,dumped:false})),leak:ln.leak,fixed:false,spill:0}));}
 const clone=x=>JSON.parse(JSON.stringify(x));
-const BOTCH={CLOSE:'Solo agent lost track and forgot to close the valve.',ROT:'Solo agent turned the wrong pipe.',NEXT:'Solo agent lost track of which cart was next.',OPEN:'Solo agent forgot to open the valve.',CART_IN:'Solo agent forgot to bring the cart in.',DUMP:'Solo agent forgot to empty the cart.',INSPECT:'Solo agent skipped the inspection.'};
-function step(L,a,mode,botch){const ev={msg:'',err:false,spill:false,botch};
- const who=t=>mode==='solo'?'Solo agent':({valve:'Valve agent',pipe:'Pipe agent',cart:'Cart agent',dump:'Dump agent',insp:'Inspector'})[ACT[t][0]];
- if(botch){ev.err=true;ev.msg=BOTCH[a.t];if(a.t==='ROT'){if(L.pipes.length>1){const w=(a.k+1)%L.pipes.length;L.pipes[w]=!L.pipes[w];}else ev.msg='Solo agent lost track and skipped turning the pipe.';}}
+const BOTCH={CLOSE:'lost track and forgot to close the valve.',ROT:'turned the wrong pipe.',NEXT:'lost track of which cart was next.',OPEN:'forgot to open the valve.',CART_IN:'forgot to bring the cart in.',DUMP:'forgot to empty the cart.',INSPECT:'skipped the inspection.'};
+const STALE={CLOSE:'thought the valve was already shut, so it left it open.',ROT:'turned the wrong pipe.',NEXT:'thought the line had already moved, so it left the cart where it was.',OPEN:'thought the valve was already open, so it did nothing.',CART_IN:'thought a cart was already in place.',DUMP:'thought the cart was already empty.',INSPECT:'thought the check was already done.'};
+// name: who does the step. botch: the step goes wrong. selfCheck: the agent inspects its own work.
+function step(L,a,name,botch,selfCheck){const ev={msg:'',err:false,spill:false,botch};const who=name;
+ if(botch){ev.err=true;ev.msg=who+' '+BOTCH[a.t];if(a.t==='ROT'){if(L.pipes.length>1){const w=(a.k+1)%L.pipes.length;L.pipes[w]=!L.pipes[w];}else ev.msg=who+' lost track and skipped turning the pipe.';}}
  else switch(a.t){
-  case 'CART_IN':if(L.pos>=0){ev.err=true;ev.msg='A cart is already under the outlet.';}else{L.pos=0;ev.msg=who(a.t)+' rolled cart 1 under the outlet.';}break;
-  case 'ROT':L.pipes[a.k]=!L.pipes[a.k];ev.msg=who(a.t)+' turned pipe '+(a.k+1)+(L.pipes[a.k]?' into line.':' out of line.');break;
-  case 'OPEN':if(L.open){ev.err=true;ev.msg='The valve was already open.';}else{L.open=true;ev.msg=who(a.t)+' opened the valve.';}break;
-  case 'CLOSE':if(!L.open){ev.err=true;ev.msg='The valve was already closed.';}else{L.open=false;ev.msg=who(a.t)+' closed the valve.';}break;
-  case 'NEXT':if(L.pos<0){ev.err=true;ev.msg='No cart is in place yet.';}else if(L.pos>=L.carts.length-1){ev.err=true;ev.msg='No more carts on the track.';}else{if(L.open){L.spill++;ev.spill=true;ev.msg='The line moved with the valve open. Liquid on the floor.';}else ev.msg=who(a.t)+' moved the line one cart down.';L.pos++;}break;
-  case 'DUMP':{const c=L.carts[a.k];if(!c||c.fill<1){ev.err=true;ev.msg='Cart '+(a.k+1)+' has nothing in it to empty.';}else{c.fill=0;c.dumped=true;ev.msg=who(a.t)+' emptied cart '+(a.k+1)+'.';}}break;
-  case 'INSPECT':if(L.leak>=0&&!L.fixed){if(mode==='solo')ev.msg='Solo agent checked its own pipework: “looks fine”. It missed the crack.';else{L.fixed=true;ev.msg='Inspector found a crack in pipe '+(L.leak+1)+' and patched it.';}}else ev.msg=who(a.t)+' checked the line. All good.';break;
+  case 'CART_IN':if(L.pos>=0){ev.err=true;ev.msg='A cart is already under the outlet.';}else{L.pos=0;ev.msg=who+' rolled cart 1 under the outlet.';}break;
+  case 'ROT':L.pipes[a.k]=!L.pipes[a.k];ev.msg=who+' turned pipe '+(a.k+1)+(L.pipes[a.k]?' into line.':' out of line.');break;
+  case 'OPEN':if(L.open){ev.err=true;ev.msg='The valve was already open.';}else{L.open=true;ev.msg=who+' opened the valve.';}break;
+  case 'CLOSE':if(!L.open){ev.err=true;ev.msg='The valve was already closed.';}else{L.open=false;ev.msg=who+' closed the valve.';}break;
+  case 'NEXT':if(L.pos<0){ev.err=true;ev.msg='No cart is in place yet.';}else if(L.pos>=L.carts.length-1){ev.err=true;ev.msg='No more carts on the track.';}else{if(L.open){L.spill++;ev.spill=true;ev.msg='The line moved with the valve open. Liquid on the floor.';}else ev.msg=who+' moved the line one cart down.';L.pos++;}break;
+  case 'DUMP':{const c=L.carts[a.k];if(!c||c.fill<1){ev.err=true;ev.msg='Cart '+(a.k+1)+' has nothing in it to empty.';}else{c.fill=0;c.dumped=true;ev.msg=who+' emptied cart '+(a.k+1)+'.';}}break;
+  case 'INSPECT':if(L.leak>=0&&!L.fixed){if(selfCheck)ev.msg=who+' checked its own pipework: “looks fine”. It missed the crack.';else{L.fixed=true;ev.msg=who+' found a crack in pipe '+(L.leak+1)+' and patched it.';}}else ev.msg=who+' checked the line. All good.';break;
  }
  if(L.open){
   if(!L.pipes.every(Boolean)){L.spill++;ev.spill=true;ev.msg+=' A pipe is out of line: liquid on the floor.';}
@@ -67,15 +94,30 @@ function step(L,a,mode,botch){const ev={msg:'',err:false,spill:false,botch};
  }
  return ev;}
 
-function simulate(lv,plan,mode){const lanes=initLanes(lv);const frames=[];let ctx=0,tokens=0,errors=0;
- if(mode==='solo'){let t=0;plan.forEach((a,i)=>{ctx++;const botch=ctx>CAP&&(ctx-CAP)%2===1;const ev=step(lanes[a.lane],a,mode,botch);if(ev.err)errors++;tokens+=200+60*ctx;t+=1;frames.push({lanes:clone(lanes),acts:[{i,a,ev,agent:'solo',hand:false,ctx}],ctx,time:t,tokens,errors});});}
- else{const laneT=lv.lanes.map(()=>0),last=lv.lanes.map(()=>null),actx={};
-  const q=lv.lanes.map((_,li)=>plan.map((a,i)=>({a,i})).filter(x=>x.a.lane===li));const n=Math.max(0,...q.map(x=>x.length));
-  for(let s=0;s<n;s++){const acts=[];q.forEach((qq,li)=>{const x=qq[s];if(!x)return;const ag=ACT[x.a.t][0];const hand=!!last[li]&&last[li]!==ag;last[li]=ag;laneT[li]+=1+(hand?HAND:0);tokens+=250+(hand?450:0);const key=li+':'+ag;actx[key]=(actx[key]||0)+1;const c=actx[key];const ev=step(lanes[li],x.a,mode,c>CAP&&(c-CAP)%2===1);if(ev.botch)ev.msg=ev.msg.replace('Solo agent',({valve:'Valve agent',pipe:'Pipe agent',cart:'Cart agent',dump:'Dump agent',insp:'Inspector'})[ag]);if(ev.err)errors++;acts.push({i:x.i,a:x.a,ev,agent:ag,hand,ctx:c});});frames.push({lanes:clone(lanes),acts,ctx:0,time:Math.max(...laneT),tokens,errors});}}
+// With no "done when" in its brief, an agent keeps working after its part is finished.
+function extraFor(ag,lastA,lane){switch(ag){case 'valve':return {t:'OPEN',lane};case 'cart':return {t:'NEXT',lane};case 'pipe':return lastA.t==='ROT'?{t:'ROT',k:lastA.k,lane}:null;case 'dump':return {t:'DUMP',k:lastA.k,lane};default:return null;}}
+
+function simulate(lv,plan,mode,setup){const cfg=normSetup(setup);const lanes=initLanes(lv);const frames=[];let ctx=0,tokens=0,errors=0,stale=0,extra=0,ctxBotch=0;
+ if(mode==='solo'){let t=0;plan.forEach((a,i)=>{ctx++;const botch=ctx>CAP&&(ctx-CAP)%2===1;if(botch)ctxBotch++;const ev=step(lanes[a.lane],a,NAME.solo,botch,true);if(botch)ev.kind='ctx';if(ev.err)errors++;tokens+=200+60*ctx;t+=1;frames.push({lanes:clone(lanes),acts:[{i,a,ev,agent:'solo',hand:false,ctx}],ctx,time:t,tokens,errors});});}
+ else{const laneT=lv.lanes.map(()=>0),last=lv.lanes.map(()=>null),hands=lv.lanes.map(()=>0),actx={};
+  const q=lv.lanes.map((_,li)=>plan.map((a,i)=>({a,i})).filter(x=>x.a.lane===li));
+  if(!cfg.done)q.forEach((qq,li)=>{const lastBy={};qq.forEach(x=>{lastBy[agentOf(x.a,cfg)]=x;});Object.keys(lastBy).sort((p,r)=>lastBy[p].i-lastBy[r].i).forEach(ag=>{const e=extraFor(ag,lastBy[ag].a,li);if(e)qq.push({a:e,i:-1,extra:true});});});
+  const n=Math.max(0,...q.map(x=>x.length));
+  for(let s=0;s<n;s++){const acts=[];q.forEach((qq,li)=>{const x=qq[s];if(!x)return;const ln=lv.lanes[li];const ag=agentOf(x.a,cfg);const hand=!!last[li]&&last[li]!==ag;last[li]=ag;
+    const hk=ln.coupled?2.5:1;laneT[li]+=1+(hand?HAND*hk:0);
+    const key=cfg.scoped?li+':'+ag:li+':all';actx[key]=(actx[key]||0)+1;const c=actx[key];
+    tokens+=(cfg.scoped?250:200+60*c)+(hand?450*(ln.coupled?2:1):0);
+    let isStale=false;if(hand){hands[li]++;const h=hands[li];isStale=(!cfg.state&&h%2===0)||(ln.coupled&&h%4===0);}
+    const over=c>CAP&&(c-CAP)%2===1;const botch=over||isStale;
+    const ev=step(lanes[li],x.a,NAME[ag],botch,!cfg.insp);
+    if(botch){if(over){ev.kind='ctx';ctxBotch++;}else{ev.kind='stale';stale++;ev.msg=NAME[ag]+' got a brief without the latest state and '+STALE[x.a.t]+ev.msg.slice(ev.msg.indexOf('.')+1);}}
+    if(x.extra){extra++;ev.extra=true;ev.msg=NAME[ag]+' had no “done when” in its brief and kept working. '+ev.msg;}
+    if(ev.err)errors++;acts.push({i:x.i,a:x.a,ev,agent:ag,hand,ctx:c});});
+   frames.push({lanes:clone(lanes),acts,ctx:0,time:Math.max(...laneT),tokens,errors});}}
  const spills=lanes.reduce((s,L)=>s+L.spill,0);
  const goals=lv.lanes.every((ln,li)=>{const L=lanes[li];return ln.fill.every(k=>L.carts[k].full)&&ln.dump.every(k=>L.carts[k].dumped&&L.carts[k].fill===0)&&!L.open;});
- const last=frames[frames.length-1];
- return {frames,ok:goals&&spills===0&&plan.length>0,goals,spills,errors,time:last?last.time:0,tokens,steps:plan.length};}
+ const lastF=frames[frames.length-1];
+ return {frames,ok:goals&&spills===0&&plan.length>0,goals,spills,errors,time:lastF?lastF.time:0,tokens,steps:plan.length,stale,extra,ctxBotch,setup:cfg};}
 
 /* ---------- stage: canvas plant, liquid, drones ---------- */
 const LH=250;
@@ -106,9 +148,9 @@ function makeStage(host){
  function resize(){const w=host.clientWidth||LW;cssW=w;scale=w/LW;dpr=Math.min(window.devicePixelRatio||1,2);const h=LH*(lv?lv.lanes.length:1)*scale;
   cv.style.height=h+'px';cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);bg=null;draw();}
  /* drones */
- function setCrew(mode,plan){drones=[];lastDrone=lv.lanes.map(()=>null);
+ function setCrew(mode,plan,cfg){drones=[];lastDrone=lv.lanes.map(()=>null);
   if(mode==='solo'){const [x,y]=homeOf('solo',G[0]);drones.push({key:'solo',lane:0,x,y,tx:x,ty:y,ctx:0,glitch:0,act:0});}
-  else lv.lanes.forEach((_,li)=>{const used=new Set(plan.filter(a=>a.lane===li).map(a=>ACT[a.t][0]));['valve','pipe','cart','dump','insp'].forEach(k=>{if(!used.has(k))return;const [x,y]=homeOf(k,G[li]);drones.push({key:k,lane:li,x,y,tx:x,ty:y,ctx:0,glitch:0,act:0});});});
+  else lv.lanes.forEach((_,li)=>{const used=new Set(plan.filter(a=>a.lane===li).map(a=>agentOf(a,cfg)));['valve','pipe','cart','dump','insp'].forEach(k=>{if(!used.has(k))return;const [x,y]=homeOf(k,G[li]);drones.push({key:k,lane:li,x,y,tx:x,ty:y,ctx:0,glitch:0,act:0});});});
   if(!running)draw();}
  function droneFor(agent,lane){return drones.find(d=>d.key==='solo')||drones.find(d=>d.key===agent&&d.lane===lane);}
  function spot(a){const g=G[a.lane];switch(a.t){
@@ -155,10 +197,13 @@ function makeStage(host){
    const ln=lv.lanes[li];if(ln.leak>=0&&!t.fixed&&f.to>ln.leak)spray(g.pipeCx[ln.leak],g.pipeY+8,Math.ceil(rate*0.5),0,30,g.floorY,'#ff7ae3');
    const c=underCart(li);if(c<0)spray(g.ox,g.floorY-4,Math.ceil(rate),0,-120,g.floorY);
 });}
- /* drawing */
+ /* drawing. The board's own colours come from CSS so a skin can recolour it; agents keep their colours. */
+ function cssv(n,d){try{return getComputedStyle(document.documentElement).getPropertyValue(n).trim()||d;}catch(e){return d;}}
+ let ink=null;const INK=()=>ink||(ink=cssv('--board-ink','#0a161d'));
+ window.addEventListener('nf:skin',()=>{bg=null;ink=null;draw();});
  function background(W,H){const o=document.createElement('canvas');o.width=W;o.height=H;const c=o.getContext('2d');
-  const gr=c.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#03070b');gr.addColorStop(1,'#060d14');c.fillStyle=gr;c.fillRect(0,0,W,H);
-  c.strokeStyle='rgba(0,229,255,0.06)';c.lineWidth=1;const step=22*scale*dpr;for(let x=0;x<W;x+=step){c.beginPath();c.moveTo(x+.5,0);c.lineTo(x+.5,H);c.stroke();}for(let y=0;y<H;y+=step){c.beginPath();c.moveTo(0,y+.5);c.lineTo(W,y+.5);c.stroke();}
+  const gr=c.createLinearGradient(0,0,0,H);gr.addColorStop(0,cssv('--board-a','#03070b'));gr.addColorStop(1,cssv('--board-b','#060d14'));c.fillStyle=gr;c.fillRect(0,0,W,H);
+  c.strokeStyle=cssv('--board-grid','rgba(0,229,255,0.06)');c.lineWidth=1;const step=22*scale*dpr;for(let x=0;x<W;x+=step){c.beginPath();c.moveTo(x+.5,0);c.lineTo(x+.5,H);c.stroke();}for(let y=0;y<H;y+=step){c.beginPath();c.moveTo(0,y+.5);c.lineTo(W,y+.5);c.stroke();}
   c.setTransform(scale*dpr,0,0,scale*dpr,0,0);if(lv)lv.lanes.forEach((_,li)=>staticLane(c,li));
   return o;}
  function staticLane(c,li){const g=G[li],k=g.tank;
@@ -175,7 +220,7 @@ function makeStage(host){
   lv.lanes.forEach((ln,li)=>drawLane(c,li,t));
   drawParts(c);drawDrones(c,t);drawFx(c,t);
   if(flash>0){c.setTransform(1,0,0,1,0,0);c.fillStyle='rgba(255,90,40,'+(flash*0.18)+')';c.fillRect(0,0,cv.width,cv.height);}}
- function pipeBody(c,x1,y1,x2,y2,w){c.lineCap='butt';c.strokeStyle='#0a161d';c.lineWidth=w+4;line(c,x1,y1,x2,y2);c.strokeStyle='#1c3a46';c.lineWidth=w;line(c,x1,y1,x2,y2);c.strokeStyle='rgba(120,200,220,0.35)';c.lineWidth=2;line(c,x1,y1-w*0.28,x2,y2-w*0.28);}
+ function pipeBody(c,x1,y1,x2,y2,w){c.lineCap='butt';c.strokeStyle=INK();c.lineWidth=w+4;line(c,x1,y1,x2,y2);c.strokeStyle='#1c3a46';c.lineWidth=w;line(c,x1,y1,x2,y2);c.strokeStyle='rgba(120,200,220,0.35)';c.lineWidth=2;line(c,x1,y1-w*0.28,x2,y2-w*0.28);}
  function line(c,x1,y1,x2,y2){c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();}
  function liquid(c,pts,t,w){c.save();c.lineCap='round';c.lineJoin='round';c.globalCompositeOperation='lighter';c.strokeStyle='rgba(0,229,255,0.22)';c.lineWidth=w+6;path(c,pts);c.strokeStyle='#00b8d4';c.lineWidth=w;path(c,pts);
   c.setLineDash([6,10]);c.lineDashOffset=-t*70;c.strokeStyle='rgba(210,255,255,0.85)';c.lineWidth=Math.max(1.5,w*0.35);path(c,pts);c.restore();}
@@ -185,7 +230,7 @@ function makeStage(host){
   if(tt.open&&v.valve>0.2)liquid(c,[[k.x+k.w,g.pipeY],[g.valveX-16,g.pipeY]],t,5);
   // pipe segments (rotate into line)
   ln.pipes.forEach((_,i)=>{const cx=g.pipeCx[i];const ang=v.pipe[i]*Math.PI/180;c.save();c.translate(cx,g.pipeY);c.rotate(ang);
-   const hw=g.seg/2-3;c.fillStyle='#0a161d';rr(c,-hw-2,-10,hw*2+4,20,3);c.fill();if(!segGrad){segGrad=c.createLinearGradient(0,-9,0,9);segGrad.addColorStop(0,'#2b5664');segGrad.addColorStop(.5,'#13303a');segGrad.addColorStop(1,'#1d3d48');}c.fillStyle=segGrad;rr(c,-hw,-8,hw*2,16,3);c.fill();
+   const hw=g.seg/2-3;c.fillStyle=INK();rr(c,-hw-2,-10,hw*2+4,20,3);c.fill();if(!segGrad){segGrad=c.createLinearGradient(0,-9,0,9);segGrad.addColorStop(0,'#2b5664');segGrad.addColorStop(.5,'#13303a');segGrad.addColorStop(1,'#1d3d48');}c.fillStyle=segGrad;rr(c,-hw,-8,hw*2,16,3);c.fill();
    c.fillStyle='#2d6170';c.fillRect(-hw-3,-11,5,22);c.fillRect(hw-2,-11,5,22);
    if(f.open&&i<f.to){c.restore();c.save();liquid(c,[[cx-hw,g.pipeY],[cx+hw,g.pipeY]],t,5);}
    c.restore();
@@ -196,7 +241,7 @@ function makeStage(host){
    if(v.patch>0.05){c.globalAlpha=v.patch;c.fillStyle='#ff2bd6';rr(c,cx-9,g.pipeY-11,18,22,2);c.fill();c.fillStyle='#05080d';for(let s=-6;s<8;s+=5)c.fillRect(cx-9,g.pipeY+s,18,2);c.globalAlpha=1;}}
   if(f.all){liquid(c,[[g.xe-6,g.pipeY],[g.ox,g.pipeY],[g.ox,g.nozzleY+4]],t,5);}
   // valve wheel
-  const vo=v.valve;c.save();c.translate(g.valveX,g.pipeY);c.fillStyle='#0a161d';c.beginPath();c.arc(0,0,17,0,Math.PI*2);c.fill();
+  const vo=v.valve;c.save();c.translate(g.valveX,g.pipeY);c.fillStyle=INK();c.beginPath();c.arc(0,0,17,0,Math.PI*2);c.fill();
   c.rotate(vo*Math.PI*1.5);c.strokeStyle=vo>0.5?'#00e5ff':'#3c6b78';c.lineWidth=3.5;c.beginPath();c.arc(0,0,14,0,Math.PI*2);c.stroke();c.lineWidth=2.5;for(let s=0;s<4;s++){c.rotate(Math.PI/2);line(c,0,0,13,0);}
   c.fillStyle=vo>0.5?'#00e5ff':'#3c6b78';c.beginPath();c.arc(0,0,4,0,Math.PI*2);c.fill();c.restore();
   c.fillStyle=vo>0.5?'#00e5ff':'#7fa9b5';c.font='700 10px "JetBrains Mono",monospace';c.textAlign='center';c.fillText(vo>0.5?'OPEN':'CLOSED',g.valveX,g.pipeY+32);
@@ -213,7 +258,7 @@ function makeStage(host){
   c.save();c.clip();if(fill>0.01){const top=y+h-(h-6)*fill;c.fillStyle='rgba(0,200,230,0.9)';c.beginPath();c.moveTo(x-w,y+h);for(let xx=x-w/2;xx<=x+w/2;xx+=4)c.lineTo(xx,top+Math.sin(xx*0.35+t*5)*1.4);c.lineTo(x+w,y+h);c.fill();c.fillStyle='rgba(210,255,255,0.75)';c.fillRect(x-w/2,top-1,w,1.5);}c.restore();
   c.strokeStyle=full?'#00e5ff':'#ffd23f';c.lineWidth=2;c.beginPath();c.moveTo(x-w/2,y);c.lineTo(x+w/2,y);c.lineTo(x+w/2-4,y+h);c.lineTo(x-w/2+4,y+h);c.closePath();c.stroke();
   c.fillStyle='#ffd23f';c.fillRect(x-w/2-2,y-3,w+4,3);
-  c.fillStyle='#0a161d';c.strokeStyle='#ffd23f';c.lineWidth=2;[-12,12].forEach(dx=>{c.beginPath();c.arc(x+dx,y+h+6,5,0,Math.PI*2);c.fill();c.stroke();});
+  c.fillStyle=INK();c.strokeStyle='#ffd23f';c.lineWidth=2;[-12,12].forEach(dx=>{c.beginPath();c.arc(x+dx,y+h+6,5,0,Math.PI*2);c.fill();c.stroke();});
   c.fillStyle=fill>0.5?'#04222b':'#ffd23f';c.font='700 12px "JetBrains Mono",monospace';c.textAlign='center';c.fillText('C'+(i+1),x,y+h-8);c.restore();
   if(v.tilt[i]>0.05&&v.tilt[i]<0.9&&!RM)spray(x-w/2,y+6,1,-60,-20,g.floorY,'#00e5ff');}
  function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
@@ -254,7 +299,8 @@ function icon(t){const s=sv('svg',{viewBox:'0 0 24 24',width:18,height:18,fill:'
 /* ---------- UI ---------- */
 function mount(root){
  const raw=store.get('agentsim.res');const saved={};if(raw&&typeof raw==='object'&&!Array.isArray(raw))LEVELS.forEach(L=>{const v=raw[L.id];if(v&&typeof v==='object'&&!Array.isArray(v)){const o={};if(typeof v.solo==='boolean')o.solo=v.solo;if(typeof v.team==='boolean')o.team=v.team;saved[L.id]=o;}});
- const G={lv:0,plans:{},res:{},running:false,timer:null,mode:null,sim:null,frameIdx:-1,speed:1,shown:null,log:[],intro:!store.get('agentsim.intro')};
+ const rc=store.get('agentsim.calls');const calls={};if(rc&&typeof rc==='object'&&!Array.isArray(rc))LEVELS.forEach(L=>{const v=rc[L.id];if(v&&typeof v==='object'&&(v.setup==='solo'||v.setup==='team')&&REASONS.some(r=>r[0]===v.reason))calls[L.id]={setup:v.setup,reason:v.reason,done:v.done===true};});
+ const G={setup:normSetup(store.get('agentsim.setup')),draft:{},skipped:{},lv:0,plans:{},res:{},running:false,timer:null,mode:null,sim:null,frameIdx:-1,speed:1,shown:null,log:[],intro:!store.get('agentsim.intro')};
  LEVELS.forEach(lv=>{G.plans[lv.id]=lv.prefill?autoPlan(lv):[];G.res[lv.id]={};});
  const lv=()=>LEVELS[G.lv];
  // skeleton
@@ -269,6 +315,9 @@ function mount(root){
  const announce=t=>{sr.textContent='';setTimeout(()=>{sr.textContent=t;},50);};
  const stageBox=el('div',{class:'sim-stage'},host,hud,cap,sr);
  const runBar=el('div',{class:'sim-ctrl'});
+ const callBox=el('section',{class:'sim-call'});
+ const setupBox=el('section',{class:'sim-setup'});
+ const scoreBox=el('span',{class:'sim-score mono','aria-live':'polite'});
  const resBox=el('div',{class:'sim-res','aria-live':'polite'});
  const progHead=el('div',{class:'sim-prog-head'});
  const planBox=el('div',{class:'sim-plan'});
@@ -276,11 +325,11 @@ function mount(root){
  const palBox=el('div',{class:'sim-pal'});
  const logBox=el('div',{class:'sim-log mono',role:'log','aria-live':'off','aria-label':'Run log'});
  root.replaceChildren(
-  el('div',{class:'sim-head'},el('div',null,el('span',{class:'lab mono'},'AGENT//SIM'),el('h2',{class:'pane-title'},'You are the orchestrator'),el('p',{class:'sim-sub'},'Write one program. Run it with a single agent, then with a team of specialists. Compare who gets the job done, how fast, and at what cost.')),howBtn),
+  el('div',{class:'sim-head'},el('div',null,el('span',{class:'lab mono'},'AGENT//SIM'),el('h2',{class:'pane-title'},'You are the orchestrator'),el('p',{class:'sim-sub'},'Make the call: one agent or a team? Set up the team, run the same program both ways, and see if you were right. The skill is knowing when a team pays off.')),el('div',{class:'sim-headr'},scoreBox,howBtn)),
   introBox,lvBox,
   el('div',{class:'sim-grid'},
    mission,
-   el('div',{class:'sim-col-stage'},stageBox,runBar,resBox,el('details',{class:'sim-logwrap'},el('summary',null,'Full run log'),logBox)),
+   el('div',{class:'sim-col-stage'},stageBox,callBox,runBar,setupBox,resBox,el('details',{class:'sim-logwrap'},el('summary',null,'Full run log'),logBox)),
    el('div',{class:'sim-col-prog'},el('section',{class:'sim-panel'},progHead,planBox,editBar),el('section',{class:'sim-panel'},el('div',{class:'sim-prog-head'},el('span',{class:'lab mono'},'ACTIONS'),el('span',{class:'sim-note'},'Tap to add a step. Each action belongs to one agent.')),palBox))));
  const stage=makeStage(host);
  if('IntersectionObserver' in window){new IntersectionObserver(es=>es.forEach(e=>stage.setVisible(e.isIntersecting))).observe(host);}
@@ -291,9 +340,11 @@ function mount(root){
   const step=(n,h,p)=>el('div',{class:'sim-istep'},el('span',{class:'mono sim-inum'},n),el('b',null,h),el('span',null,p));
   const key=(sw,h,p)=>el('div',{class:'sim-key'},sw,el('span',null,el('b',null,h),' ',p));
   introBox.replaceChildren(el('section',{class:'sim-intro'},
-   el('div',{class:'sim-isteps'},step('01','Write the program','Tap actions in order. Each one is a job for a specific agent: the valve agent opens and closes, the pipe agent turns pipes, and so on.'),
-    step('02','Run it twice','RUN SOLO gives every step to one agent. RUN TEAM gives each step to its specialist. Same program, same plant.'),
-    step('03','Compare','Time, tokens and mistakes side by side. Each mission shows one real rule for when multi-agent work pays off.')),
+   el('div',{class:'sim-isteps'},step('01','Make your call','Before you run anything, pick one agent or a team, and say why. You score for the right setup and the right reason.'),
+    step('02','Set up the team','Choose what goes in each brief, what each agent can see, and who checks the work. A badly set up team fails even on a job made for teams.'),
+    step('03','Run it twice','RUN SOLO gives every step to one agent. RUN TEAM gives each step to its specialist. Same program, same plant.'),
+    step('04','Compare and take it home','Time, tokens and mistakes side by side, then the same setup for real agents.')),
+   ruleCard(),
    el('div',{class:'sim-keys'},el('span',{class:'lab mono'},'HOW THE GAME MAPS TO REAL AGENTS'),
     key(el('i',{class:'sw ring','aria-hidden':'true'}),'Ring around a drone','is its context window. Past the limit it starts forgetting steps.'),
     key(el('i',{class:'sw brief','aria-hidden':'true'}),'BRIEF packet','is a hand-off between agents. It costs time and tokens every time.'),
@@ -306,7 +357,9 @@ function mount(root){
   const mark=m=>el('span',{class:'sim-mark '+(r[m]===true?'ok':r[m]===false?'fail':'')},(m==='solo'?'S':'T')+(r[m]===true?' ✓':r[m]===false?' ✕':' ·'));
   return el('button',{type:'button','data-k':'lv-'+i,'aria-pressed':String(i===G.lv),class:'sim-lv'+(i===G.lv?' on':''),disabled:G.running?true:null,onclick:()=>{G.lv=i;reset();}},
    el('span',{class:'mono sim-lvn'},'MISSION 0'+(i+1)),el('span',{class:'sim-lvname'},L.name),el('span',{class:'sim-lvreal'},L.real),
-   el('span',{class:'sim-lvfoot'},el('span',{class:'mono sim-lvl'},'LESSON '+L.lesson),el('span',{class:'sim-marks'},mark('solo'),mark('team'))));}));}
+   el('span',{class:'sim-lvfoot'},el('span',{class:'mono sim-lvl'},'LESSON '+L.lesson),el('span',{class:'sim-marks'},mark('solo'),mark('team'),callMark(L))));}));drawScore();}
+ function callMark(L){const c=calls[L.id];if(!c||!c.done)return null;const n=(c.setup===L.expect)+(c.reason===L.reason);return el('span',{class:'sim-mark call '+(n===2?'ok':n===0?'fail':'half')},'CALL '+n+'/2');}
+ function drawScore(){let n=0,m=0;LEVELS.forEach(L=>{const c=calls[L.id];if(c&&c.done){n+=(c.setup===L.expect)+(c.reason===L.reason);}m+=2;});scoreBox.textContent='YOUR CALLS '+n+'/'+m;}
  const flags=r=>{const o={};if(r.solo)o.solo=r.solo.ok;if(r.team)o.team=r.team.ok;return o;};
  function objectives(lanes,final){const L=lv(),items=[];const pre=li=>L.lanes.length>1?['A','B'][li]+' · ':'';
   L.lanes.forEach((ln,li)=>{const s=lanes[li];ln.fill.forEach(k=>items.push({t:pre(li)+'Fill cart '+(k+1),st:s.carts[k].full?'ok':'todo'}));
@@ -324,7 +377,7 @@ function mount(root){
   if(!m){hud.replaceChildren(el('span',{class:'htag'},'STANDBY'),el('span',{class:'hstats'},stat('STEPS',String(G.plans[lv().id].length))));return;}
   const kids=[el('span',{class:'htag '+m},m==='solo'?'SOLO RUN':'TEAM RUN')];const st=[stat('TIME',fr?fr.time.toFixed(1):'0.0'),stat('TOKENS',fr?fmt(fr.tokens):'0'),stat('MISTAKES',String(fr?fr.errors:0),fr&&fr.errors?'bad':'')];
   if(m==='solo'){const c=fr?fr.ctx:0;st.push(el('span',{class:'hstat ctx'+(c>CAP?' bad':'')},el('small',null,'CONTEXT'),el('b',{class:'mono'},c+'/'+CAP),el('span',{class:'hbar'},el('i',{style:'width:'+Math.min(100,c/CAP*100).toFixed(0)+'%'}))));}
-  else{const n=new Set(G.plans[lv().id].map(a=>a.lane+':'+ACT[a.t][0])).size;st.push(stat('CREW',n+' agents'));}
+  else{const n=new Set(G.plans[lv().id].map(a=>a.lane+':'+agentOf(a,G.setup))).size;st.push(stat('CREW',n+' agents'));}
   kids.push(el('span',{class:'hstats'},st));hud.replaceChildren(...kids);}
  function caption(msg,kind){cap.className='stage-cap'+(kind?' '+kind:'');cap.textContent=msg||'';}
  function line(x){const L=lv();return (L.lanes.length>1?['A','B'][x.a.lane]+': ':'')+x.ev.msg;}
@@ -348,11 +401,54 @@ function mount(root){
     el('div',{class:'sim-gbtns'},by[k].map(a=>el('button',{type:'button',class:'sim-act',style:'--c:'+AG[k][1],disabled:locked?true:null,'data-k':'act-'+lab(L,a),'aria-label':'Add step: '+lab(L,a),onclick:()=>{G.plans[L.id].push(a);edited();}},icon(a.t),lab(L,a))))));});});
   palBox.replaceChildren(...groups);}
 
+ const put=(n,...k)=>n.replaceChildren(...k.flat().filter(x=>x!=null&&x!==false));
+ /* --- your call --- */
+ const reasonText=id=>(REASONS.find(r=>r[0]===id)||['',''])[1];
+ const setupName=m=>m==='solo'?'One agent':'A team';
+ function drawCall(){const L=lv(),c=calls[L.id];
+  if(c){const res=c.done?[el('span',{class:'sim-cmark '+(c.setup===L.expect?'ok':'fail')},c.setup===L.expect?'✓':'✕'),el('span',{class:'sim-cmark '+(c.reason===L.reason?'ok':'fail')},c.reason===L.reason?'✓':'✕')]:[];
+   callBox.className='sim-call locked';put(callBox,el('span',{class:'lab mono'},'YOUR CALL'),el('span',{class:'sim-cline'},el('b',null,setupName(c.setup)),' · ',reasonText(c.reason)),...res,
+    c.done?el('button',{type:'button',class:'btn ghost sm','data-k':'call-again',disabled:G.running?true:null,onclick:()=>{delete calls[L.id];store.set('agentsim.calls',calls);G.res[L.id]={};idle();drawAll();}},'CALL AGAIN'):null);return;}
+  if(G.skipped[L.id]){callBox.className='sim-call locked';put(callBox,el('span',{class:'lab mono'},'YOUR CALL'),el('span',{class:'sim-cline'},'No call for this mission.'),el('button',{type:'button',class:'btn ghost sm','data-k':'call-make',disabled:G.running?true:null,onclick:()=>{delete G.skipped[L.id];drawAll();}},'MAKE A CALL'));return;}
+  const d=G.draft[L.id]=G.draft[L.id]||{};
+  const pick=(m)=>el('button',{type:'button',class:'sim-pick '+m+(d.setup===m?' on':''),'aria-pressed':String(d.setup===m),'data-k':'call-'+m,onclick:()=>{d.setup=m;drawCall();}},el('b',null,m==='solo'?'ONE AGENT':'A TEAM'),el('small',null,m==='solo'?'Does every step itself':'Specialists split the steps'));
+  callBox.className='sim-call';
+  put(callBox,el('div',{class:'sim-chead'},el('span',{class:'lab mono'},'MAKE YOUR CALL'),el('span',{class:'sim-note'},'Before you run it: which setup does this job best, and why?')),
+   el('div',{class:'sim-picks',role:'group','aria-label':'Setup'},pick('solo'),pick('team')),
+   el('div',{class:'sim-reasons',role:'group','aria-label':'Reason'},REASONS.map(([id,t])=>el('button',{type:'button',class:'sim-reason'+(d.reason===id?' on':''),'aria-pressed':String(d.reason===id),'data-k':'reason-'+id,onclick:()=>{d.reason=id;drawCall();}},el('i',{'aria-hidden':'true'}),t))),
+   el('div',{class:'sim-cbtns'},el('button',{type:'button',class:'btn','data-k':'call-lock',disabled:d.setup&&d.reason?null:true,onclick:()=>{calls[L.id]={setup:d.setup,reason:d.reason,done:false};store.set('agentsim.calls',calls);announce('Call locked in: '+setupName(d.setup)+', '+reasonText(d.reason)+'.');drawAll();}},'LOCK IN'),
+    el('button',{type:'button',class:'btn ghost sm','data-k':'call-skip',onclick:()=>{G.skipped[L.id]=true;drawAll();}},'SKIP')));}
+ function callResult(L){const c=calls[L.id];if(!c||!c.done)return null;const a=c.setup===L.expect,b=c.reason===L.reason;
+  return el('div',{class:'sim-cres'},el('span',{class:'lab mono'},'YOUR CALL · '+((a?1:0)+(b?1:0))+'/2'),
+   el('p',null,el('b',{class:a?'okt':'badt'},a?'✓ ':'✕ '),'Setup: ',setupName(c.setup),a?'.':'. Best here: '+setupName(L.expect).toLowerCase()+'.'),
+   el('p',null,el('b',{class:b?'okt':'badt'},b?'✓ ':'✕ '),'Why: ',reasonText(c.reason).toLowerCase(),b?'.':'. The real reason: '+reasonText(L.reason).toLowerCase()+'.'));}
+
+ /* --- team setup --- */
+ const isDefault=c=>SETUP_KEYS.every(k=>c[k]===DEFAULT_SETUP[k]);
+ function drawSetup(){const L=lv(),plan=G.plans[L.id],cfg=G.setup,locked=G.running;
+  const roster=[];L.lanes.forEach((_,li)=>{const by={};plan.filter(a=>a.lane===li).forEach(a=>{const ag=agentOf(a,cfg);(by[ag]=by[ag]||new Set()).add(ACT[a.t][1]);});
+   ['cart','pipe','valve','dump','insp'].forEach(k=>{if(!by[k])return;roster.push(el('div',{class:'sim-role',style:'--c:'+AG[k][1]},el('i',{'aria-hidden':'true'}),el('span',null,el('b',null,(L.lanes.length>1?['A','B'][li]+' · ':'')+AG[k][0]),el('small',null,'Tools: '+[...by[k]].join(', ').toLowerCase()))));});});
+  const tog=([k,name,on,off])=>el('button',{type:'button',role:'switch','aria-checked':String(cfg[k]),class:'sim-tog'+(cfg[k]?' on':''),'data-k':'setup-'+k,disabled:locked?true:null,onclick:()=>{G.setup=Object.assign({},cfg,{[k]:!cfg[k]});store.set('agentsim.setup',G.setup);LEVELS.forEach(l=>{if(G.res[l.id])delete G.res[l.id].team;});if(G.mode==='team')idle();drawAll();}},
+   el('span',{class:'sim-sw','aria-hidden':'true'},el('i')),el('span',{class:'sim-tt'},el('b',null,name),el('small',null,cfg[k]?on:'OFF: '+off)));
+  put(setupBox,el('div',{class:'sim-chead'},el('span',{class:'lab mono'},'TEAM SETUP'),el('span',{class:'sim-note'},'A team is only as good as its setup. These are the choices you make for real agents: a role, its tools, and a brief.')),
+   el('div',{class:'sim-roster'},roster.length?roster:el('span',{class:'sim-empty'},'Add steps to the program to see who is on the team.')),
+   el('div',{class:'sim-togs'},SETUP_INFO.map(tog)),
+   isDefault(cfg)?null:el('button',{type:'button',class:'btn ghost sm','data-k':'setup-reset',disabled:locked?true:null,onclick:()=>{G.setup=normSetup();store.set('agentsim.setup',G.setup);LEVELS.forEach(l=>{if(G.res[l.id])delete G.res[l.id].team;});if(G.mode==='team')idle();drawAll();}},'RECOMMENDED SETUP'));}
+
+ /* --- take it home --- */
+ function ruleCard(){const li=t=>el('li',null,t);
+  return el('div',{class:'sim-rules'},el('span',{class:'lab mono'},'RULE OF THUMB'),
+   el('div',{class:'sim-rcols'},el('div',{class:'team'},el('b',null,'Use a team when'),el('ul',null,li('the job won’t fit in one agent’s context'),li('the work splits into parts that share nothing'),li('you want a reviewer with fresh eyes'))),
+    el('div',{class:'solo'},el('b',null,'Stay with one agent when'),el('ul',null,li('the job is small and clear'),li('every step depends on the last one'),li('cost matters more than speed')))));}
+ function forReal(L){const f=FOR_REAL[L.id];if(!f)return null;
+  return el('div',{class:'sim-forreal'},el('span',{class:'lab mono'},'DO THIS FOR REAL'),el('p',null,el('b',null,'Real job: '),f.task),el('p',null,f.how),
+   el('div',{class:'sim-code'},el('span',{class:'mono sim-file'},f.file),el('pre',{class:'mono'},f.code)));}
+
  /* --- run controls + results --- */
  function drawRun(){const L=lv(),plan=G.plans[L.id];const sp=s=>el('button',{type:'button',class:'sim-speed'+(G.speed===s?' on':''),'aria-pressed':String(G.speed===s),'data-k':'speed-'+s,onclick:()=>{G.speed=s;drawAll();}},s+'×');
-  if(G.running){runBar.replaceChildren(el('button',{type:'button','data-k':'skip',class:'btn ghost',onclick:skip},'SKIP'),el('span',{class:'sim-speeds',role:'group','aria-label':'Speed'},sp(1),sp(2),sp(4)));return;}
-  const dis=plan.length?null:true;
-  runBar.replaceChildren(el('button',{type:'button','data-k':'run-solo',class:'btn run solo',disabled:dis,onclick:()=>run('solo')},'RUN SOLO'),el('button',{type:'button','data-k':'run-team',class:'btn run team',disabled:dis,onclick:()=>run('team')},'RUN TEAM'),el('span',{class:'sim-speeds',role:'group','aria-label':'Speed'},sp(1),sp(2),sp(4)));}
+  if(G.running){put(runBar,el('button',{type:'button','data-k':'skip',class:'btn ghost',onclick:skip},'SKIP'),el('span',{class:'sim-speeds',role:'group','aria-label':'Speed'},sp(1),sp(2),sp(4)));return;}
+  const called=!!calls[L.id]||!!G.skipped[L.id];const dis=plan.length&&called?null:true;
+  put(runBar,!called?el('span',{class:'sim-note runnote'},'Make your call first.'):null,el('button',{type:'button','data-k':'run-solo',class:'btn run solo',disabled:dis,onclick:()=>run('solo')},'RUN SOLO'),el('button',{type:'button','data-k':'run-team',class:'btn run team',disabled:dis,onclick:()=>run('team')},'RUN TEAM'),el('span',{class:'sim-speeds',role:'group','aria-label':'Speed'},sp(1),sp(2),sp(4)));}
  function winner(r){if(r.solo.ok&&!r.team.ok)return 'solo';if(r.team.ok&&!r.solo.ok)return 'team';if(!r.solo.ok)return null;if(r.solo.time!==r.team.time)return r.solo.time<r.team.time?'solo':'team';return r.solo.tokens<=r.team.tokens?'solo':'team';}
  function card(m,r){if(!r)return el('div',{class:'sim-card idle'},el('span',{class:'lab mono'},m.toUpperCase()),el('span',{class:'sim-empty'},'Not run yet'));
   return el('div',{class:'sim-card '+(r.ok?'ok':'fail')},el('span',{class:'lab mono'},m.toUpperCase()+(r.ok?' · JOB DONE':' · FAILED')),
@@ -362,16 +458,18 @@ function mount(root){
   return el('div',{class:'sim-compare'},rows.map(([k,a,b,f])=>{const mx=Math.max(a,b,1);const bar=(m,v,best)=>el('div',{class:'cbar '+m+(best?' best':'')},el('span',{class:'mono cbl'},m==='solo'?'S':'T'),el('span',{class:'ctrack'},el('i',{style:'width:'+Math.max(2,v/mx*100).toFixed(1)+'%'})),el('b',{class:'mono'},f(v)+(best?' ▲':'')));
    return el('div',{class:'crow'},el('span',{class:'ck'},k),bar('solo',a,a<b),bar('team',b,b<a));}));}
  function drawRes(){const L=lv(),r=G.res[L.id];
-  if(!r.solo&&!r.team){resBox.replaceChildren(el('p',{class:'sim-empty pad'},'Run the program solo, then as a team. The comparison appears here.'));return;}
+  if(!r.solo&&!r.team){put(resBox,el('p',{class:'sim-empty pad'},'Run the program solo, then as a team. The comparison appears here.'));return;}
   const kids=[el('div',{class:'sim-cards'},card('solo',r.solo),card('team',r.team))];
-  if(r.solo&&r.team){const w=winner(r);let v;if(!w)v='Both runs failed, so the program itself is wrong. Fix the order and try again.';else if(w===L.expect)v=L.verdict;else v='With this program the '+w+' run came out ahead, which is not the lesson this mission is built to show. '+(L.prefill?'Press RESET PLAN and run both again.':'Try the standard order (HINT) and run both again.');
-   kids.push(compare(r),el('div',{class:'sim-verdict'+(RM?'':' enter')},el('div',{class:'sim-win '+(w||'none')},w?(w.toUpperCase()+' WINS'):'NO WINNER'),el('p',null,v),w===L.expect?el('p',{class:'sim-take'},el('b',null,'Real-world rule: '),L.takeaway):null,
-    el('button',{type:'button',class:'btn ghost sm','data-k':'lesson',onclick:()=>root.dispatchEvent(new CustomEvent('agentsim:lesson',{bubbles:true,detail:L.lesson}))},'OPEN LESSON '+L.lesson+' ›')));}
-  resBox.replaceChildren(...kids);}
+  if(r.solo&&r.team){const w=winner(r);let v;const bad=r.team.setup&&!isDefault(r.team.setup)&&!r.team.ok;
+   if(bad)v='The team failed because of how it was set up. '+SETUP_INFO.filter(x=>!r.team.setup[x[0]]).map(x=>x[3]).join(' ')+' Turn it back on in TEAM SETUP and run the team again.';
+   else if(!w)v='Both runs failed, so the program itself is wrong. Fix the order and try again.';else if(w===L.expect)v=L.verdict;else v='With this program the '+w+' run came out ahead, which is not the lesson this mission is built to show. '+(L.prefill?'Press RESET PLAN and run both again.':'Try the standard order (HINT) and run both again.');
+   kids.push(compare(r),el('div',{class:'sim-verdict'+(RM?'':' enter')},el('div',{class:'sim-win '+(bad?'none':(w||'none'))},bad?'SETUP FAILED':w?(w.toUpperCase()+' WINS'):'NO WINNER'),el('p',null,v),w===L.expect&&!bad?el('p',{class:'sim-take'},el('b',null,'Real-world rule: '),L.takeaway):null,
+    el('button',{type:'button',class:'btn ghost sm','data-k':'lesson',onclick:()=>root.dispatchEvent(new CustomEvent('agentsim:lesson',{bubbles:true,detail:L.lesson}))},'OPEN LESSON '+L.lesson+' ›')),callResult(L),forReal(L),ruleCard());}
+  put(resBox,...kids);}
 
  /* --- flow --- */
  function drawAll(){const ae=document.activeElement;const ak=ae&&root.contains(ae)&&ae.dataset?ae.dataset.k:null;
-  drawLevels();drawProgram();drawPal();drawRun();drawRes();drawHud(G.sim&&G.frameIdx>=0?G.sim.frames[G.frameIdx]:null);drawLog();
+  drawLevels();drawCall();drawProgram();drawPal();drawRun();drawSetup();drawRes();drawHud(G.sim&&G.frameIdx>=0?G.sim.frames[G.frameIdx]:null);drawLog();
   if(ak&&!root.contains(document.activeElement)){let t=root.querySelector('[data-k="'+ak.replace(/"/g,'')+'"]');if(!t||t.disabled)t=runBar.querySelector('button:not([disabled])');if(t)t.focus({preventScroll:true});}}
  function idle(){const L=lv();G.sim=null;G.mode=null;G.frameIdx=-1;stage.setCrew('none',[]);stage.snapTo(initLanes(L));drawMission(null,false);caption(L.prefill?'The program is loaded. Run it solo, then as a team.':'Write the program below, then run it.');}
  function edited(){const L=lv();G.res[L.id]={};idle();drawAll();}
@@ -382,13 +480,16 @@ function mount(root){
   const why=[];let firstBotch=0;s.frames.forEach((f,fi)=>f.acts.forEach(x=>{if(x.ev.botch&&!firstBotch)firstBotch=fi+1;if(!x.ev.spill)return;R.forEach(([re,fn])=>{const m=x.ev.msg.match(re);if(m){const t=fn(m);if(!why.includes(t))why.push(t);}});}));
   if(why.length)parts.push('Liquid hit the floor: '+why.join('; ')+'.');
   const left=objectives(lanes,true).filter(x=>x.st==='fail'&&!/floor/.test(x.t)).map(x=>x.t.toLowerCase());if(left.length)parts.push('Not done: '+left.join(', ')+'.');
-  if(firstBotch)parts.push('The agent went past its context limit at step '+firstBotch+' and started dropping steps.');
+  let ctxAt=0;s.frames.forEach((f,fi)=>f.acts.forEach(x=>{if(x.ev.kind==='ctx'&&!ctxAt)ctxAt=fi+1;}));
+  if(ctxAt)parts.push((G.mode==='team'?'An agent':'The agent')+' went past its context limit at step '+ctxAt+' and started dropping steps.');
+  if(s.stale)parts.push(s.stale+(s.stale>1?' hand-offs':' hand-off')+' lost information, so agents acted on old facts.');
+  if(s.extra)parts.push('Agents had no “done when” and kept working after their part was finished.');
   return parts.join(' ')||'The job was not finished.';}
  function land(i){const fr=G.sim.frames[i];G.frameIdx=i;fr.acts.forEach(x=>G.log.push({t:line(x),bad:x.ev.err||x.ev.spill,hand:x.hand}));
   const msg=fr.acts.map(line).join('  │  ');caption(msg,fr.acts.some(x=>x.ev.botch)?'botch':fr.acts.some(x=>x.ev.err||x.ev.spill)?'bad':'ok');
   drawHud(fr);drawMission(fr.lanes,false);drawProgram();drawLog();}
- function run(m){const L=lv();stop();G.mode=m;G.sim=simulate(L,G.plans[L.id],m);G.frameIdx=-1;G.log=[{t:'RUN '+m.toUpperCase()+' · '+G.plans[L.id].length+' steps'}];
-  stage.setLevel(L);stage.snapTo(initLanes(L));stage.setCrew(m,G.plans[L.id]);drawMission(null,false);caption(m==='solo'?'One agent does every step. Watch its context ring.':'Each step goes to its specialist. Pink packets are hand-off briefs.');
+ function run(m){const L=lv();stop();G.mode=m;G.sim=simulate(L,G.plans[L.id],m,m==='team'?G.setup:null);G.frameIdx=-1;G.log=[{t:'RUN '+m.toUpperCase()+' · '+G.plans[L.id].length+' steps'}];
+  stage.setLevel(L);stage.snapTo(initLanes(L));stage.setCrew(m,G.plans[L.id],G.setup);drawMission(null,false);caption(m==='solo'?'One agent does every step. Watch its context ring.':'Each step goes to its specialist. Pink packets are hand-off briefs.');
   G.running=true;drawAll();
   if(RM){skip();return;}
   stage.start();let i=0;
@@ -397,7 +498,8 @@ function mount(root){
   G.timer=setTimeout(next,400);}
  function skip(){if(!G.sim)return;stop();stage.flush();for(let i=Math.max(0,G.frameIdx+1);i<G.sim.frames.length;i++)G.sim.frames[i].acts.forEach(x=>G.log.push({t:line(x),bad:x.ev.err||x.ev.spill,hand:x.hand}));
   G.frameIdx=G.sim.frames.length-1;if(G.frameIdx>=0)stage.snapTo(G.sim.frames[G.frameIdx].lanes);finish();}
- function finish(){stop();const L=lv(),s=G.sim;const r={ok:s.ok,goals:s.goals,time:s.time,tokens:s.tokens,spills:s.spills,errors:s.errors,why:s.ok?'':whyFail(s)};G.res[L.id][G.mode]=r;
+ function finish(){stop();const L=lv(),s=G.sim;const r={ok:s.ok,goals:s.goals,time:s.time,tokens:s.tokens,spills:s.spills,errors:s.errors,why:s.ok?'':whyFail(s),setup:G.mode==='team'?s.setup:null};G.res[L.id][G.mode]=r;
+  if(G.res[L.id].solo&&G.res[L.id].team&&calls[L.id]&&!calls[L.id].done){calls[L.id].done=true;store.set('agentsim.calls',calls);}
   saved[L.id]=Object.assign({},saved[L.id]||{},{[G.mode]:s.ok});store.set('agentsim.res',saved);
   const lastL=s.frames.length?s.frames[s.frames.length-1].lanes:initLanes(L);drawMission(lastL,true);
   G.log.push({t:G.mode.toUpperCase()+' RUN '+(s.ok?'COMPLETE.':'FAILED.'),bad:!s.ok});caption(G.mode.toUpperCase()+' RUN '+(s.ok?'COMPLETE: job done.':'FAILED. '+r.why),s.ok?'done':'bad');announce(G.mode+' run '+(s.ok?'complete, job done.':'failed. '+r.why));
@@ -405,5 +507,5 @@ function mount(root){
  drawIntro();reset();
  return {destroy(){stop();stage.stop();}};
 }
-window.AgentSim={mount,_t:{simulate,autoPlan,LEVELS}};
+window.AgentSim={mount,_t:{simulate,autoPlan,LEVELS,REASONS,FOR_REAL,normSetup}};
 })();
