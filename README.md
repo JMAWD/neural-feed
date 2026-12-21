@@ -84,7 +84,7 @@ The gear button in the header opens Settings, where you pick a skin. The choice 
 - **BTH Campus**: light, like bth.se. White cards on warm white, petrol blue, gold links.
 - **BTH Harbour**: petrol and gold everywhere. Calm on a big TV.
 
-Every colour in the app is a named CSS variable (`--k<hex>`), so a skin is a colour map plus a small layer that turns off the cyberpunk effects. The BTH skins expect `bth-seal-white.svg` next to `index.html`; it is not in this repo because the BTH seal is BTH's trademark.
+Every colour in the app is a named CSS variable (`--k<hex>`), so a skin is a colour map plus a small layer that turns off the cyberpunk effects. `bth-seal-white.svg` in this repo is a plain placeholder. The real BTH seal is BTH's trademark, so it is not included: replace the file with the official white seal once BTH has approved its use.
 
 ## TV mode
 
