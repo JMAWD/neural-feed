@@ -77,10 +77,13 @@ function makeStage(host){
    const ln=lv.lanes[li];if(ln.leak>=0&&!t.fixed&&f.to>ln.leak)spray(g.pipeCx[ln.leak],g.pipeY+8,Math.ceil(rate*0.5),0,30,g.floorY,'#ff7ae3');
    const c=underCart(li);if(c<0)spray(g.ox,g.floorY-4,Math.ceil(rate),0,-120,g.floorY);
 });}
- /* drawing */
+ /* drawing. The board's own colours come from CSS so a skin can recolour it; agents keep their colours. */
+ function cssv(n,d){try{return getComputedStyle(document.documentElement).getPropertyValue(n).trim()||d;}catch(e){return d;}}
+ let ink=null;const INK=()=>ink||(ink=cssv('--board-ink','#0a161d'));
+ window.addEventListener('nf:skin',()=>{bg=null;ink=null;draw();});
  function background(W,H){const o=document.createElement('canvas');o.width=W;o.height=H;const c=o.getContext('2d');
-  const gr=c.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#03070b');gr.addColorStop(1,'#060d14');c.fillStyle=gr;c.fillRect(0,0,W,H);
-  c.strokeStyle='rgba(0,229,255,0.06)';c.lineWidth=1;const step=22*scale*dpr;for(let x=0;x<W;x+=step){c.beginPath();c.moveTo(x+.5,0);c.lineTo(x+.5,H);c.stroke();}for(let y=0;y<H;y+=step){c.beginPath();c.moveTo(0,y+.5);c.lineTo(W,y+.5);c.stroke();}
+  const gr=c.createLinearGradient(0,0,0,H);gr.addColorStop(0,cssv('--board-a','#03070b'));gr.addColorStop(1,cssv('--board-b','#060d14'));c.fillStyle=gr;c.fillRect(0,0,W,H);
+  c.strokeStyle=cssv('--board-grid','rgba(0,229,255,0.06)');c.lineWidth=1;const step=22*scale*dpr;for(let x=0;x<W;x+=step){c.beginPath();c.moveTo(x+.5,0);c.lineTo(x+.5,H);c.stroke();}for(let y=0;y<H;y+=step){c.beginPath();c.moveTo(0,y+.5);c.lineTo(W,y+.5);c.stroke();}
   c.setTransform(scale*dpr,0,0,scale*dpr,0,0);if(lv)lv.lanes.forEach((_,li)=>staticLane(c,li));
   return o;}
  function staticLane(c,li){const g=G[li],k=g.tank;
@@ -97,7 +100,7 @@ function makeStage(host){
   lv.lanes.forEach((ln,li)=>drawLane(c,li,t));
   drawParts(c);drawDrones(c,t);drawFx(c,t);
   if(flash>0){c.setTransform(1,0,0,1,0,0);c.fillStyle='rgba(255,90,40,'+(flash*0.18)+')';c.fillRect(0,0,cv.width,cv.height);}}
- function pipeBody(c,x1,y1,x2,y2,w){c.lineCap='butt';c.strokeStyle='#0a161d';c.lineWidth=w+4;line(c,x1,y1,x2,y2);c.strokeStyle='#1c3a46';c.lineWidth=w;line(c,x1,y1,x2,y2);c.strokeStyle='rgba(120,200,220,0.35)';c.lineWidth=2;line(c,x1,y1-w*0.28,x2,y2-w*0.28);}
+ function pipeBody(c,x1,y1,x2,y2,w){c.lineCap='butt';c.strokeStyle=INK();c.lineWidth=w+4;line(c,x1,y1,x2,y2);c.strokeStyle='#1c3a46';c.lineWidth=w;line(c,x1,y1,x2,y2);c.strokeStyle='rgba(120,200,220,0.35)';c.lineWidth=2;line(c,x1,y1-w*0.28,x2,y2-w*0.28);}
  function line(c,x1,y1,x2,y2){c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();}
  function liquid(c,pts,t,w){c.save();c.lineCap='round';c.lineJoin='round';c.globalCompositeOperation='lighter';c.strokeStyle='rgba(0,229,255,0.22)';c.lineWidth=w+6;path(c,pts);c.strokeStyle='#00b8d4';c.lineWidth=w;path(c,pts);
   c.setLineDash([6,10]);c.lineDashOffset=-t*70;c.strokeStyle='rgba(210,255,255,0.85)';c.lineWidth=Math.max(1.5,w*0.35);path(c,pts);c.restore();}
@@ -107,7 +110,7 @@ function makeStage(host){
   if(tt.open&&v.valve>0.2)liquid(c,[[k.x+k.w,g.pipeY],[g.valveX-16,g.pipeY]],t,5);
   // pipe segments (rotate into line)
   ln.pipes.forEach((_,i)=>{const cx=g.pipeCx[i];const ang=v.pipe[i]*Math.PI/180;c.save();c.translate(cx,g.pipeY);c.rotate(ang);
-   const hw=g.seg/2-3;c.fillStyle='#0a161d';rr(c,-hw-2,-10,hw*2+4,20,3);c.fill();if(!segGrad){segGrad=c.createLinearGradient(0,-9,0,9);segGrad.addColorStop(0,'#2b5664');segGrad.addColorStop(.5,'#13303a');segGrad.addColorStop(1,'#1d3d48');}c.fillStyle=segGrad;rr(c,-hw,-8,hw*2,16,3);c.fill();
+   const hw=g.seg/2-3;c.fillStyle=INK();rr(c,-hw-2,-10,hw*2+4,20,3);c.fill();if(!segGrad){segGrad=c.createLinearGradient(0,-9,0,9);segGrad.addColorStop(0,'#2b5664');segGrad.addColorStop(.5,'#13303a');segGrad.addColorStop(1,'#1d3d48');}c.fillStyle=segGrad;rr(c,-hw,-8,hw*2,16,3);c.fill();
    c.fillStyle='#2d6170';c.fillRect(-hw-3,-11,5,22);c.fillRect(hw-2,-11,5,22);
    if(f.open&&i<f.to){c.restore();c.save();liquid(c,[[cx-hw,g.pipeY],[cx+hw,g.pipeY]],t,5);}
    c.restore();
@@ -118,7 +121,7 @@ function makeStage(host){
    if(v.patch>0.05){c.globalAlpha=v.patch;c.fillStyle='#ff2bd6';rr(c,cx-9,g.pipeY-11,18,22,2);c.fill();c.fillStyle='#05080d';for(let s=-6;s<8;s+=5)c.fillRect(cx-9,g.pipeY+s,18,2);c.globalAlpha=1;}}
   if(f.all){liquid(c,[[g.xe-6,g.pipeY],[g.ox,g.pipeY],[g.ox,g.nozzleY+4]],t,5);}
   // valve wheel
-  const vo=v.valve;c.save();c.translate(g.valveX,g.pipeY);c.fillStyle='#0a161d';c.beginPath();c.arc(0,0,17,0,Math.PI*2);c.fill();
+  const vo=v.valve;c.save();c.translate(g.valveX,g.pipeY);c.fillStyle=INK();c.beginPath();c.arc(0,0,17,0,Math.PI*2);c.fill();
   c.rotate(vo*Math.PI*1.5);c.strokeStyle=vo>0.5?'#00e5ff':'#3c6b78';c.lineWidth=3.5;c.beginPath();c.arc(0,0,14,0,Math.PI*2);c.stroke();c.lineWidth=2.5;for(let s=0;s<4;s++){c.rotate(Math.PI/2);line(c,0,0,13,0);}
   c.fillStyle=vo>0.5?'#00e5ff':'#3c6b78';c.beginPath();c.arc(0,0,4,0,Math.PI*2);c.fill();c.restore();
   c.fillStyle=vo>0.5?'#00e5ff':'#7fa9b5';c.font='700 10px "JetBrains Mono",monospace';c.textAlign='center';c.fillText(vo>0.5?'OPEN':'CLOSED',g.valveX,g.pipeY+32);
@@ -135,7 +138,7 @@ function makeStage(host){
   c.save();c.clip();if(fill>0.01){const top=y+h-(h-6)*fill;c.fillStyle='rgba(0,200,230,0.9)';c.beginPath();c.moveTo(x-w,y+h);for(let xx=x-w/2;xx<=x+w/2;xx+=4)c.lineTo(xx,top+Math.sin(xx*0.35+t*5)*1.4);c.lineTo(x+w,y+h);c.fill();c.fillStyle='rgba(210,255,255,0.75)';c.fillRect(x-w/2,top-1,w,1.5);}c.restore();
   c.strokeStyle=full?'#00e5ff':'#ffd23f';c.lineWidth=2;c.beginPath();c.moveTo(x-w/2,y);c.lineTo(x+w/2,y);c.lineTo(x+w/2-4,y+h);c.lineTo(x-w/2+4,y+h);c.closePath();c.stroke();
   c.fillStyle='#ffd23f';c.fillRect(x-w/2-2,y-3,w+4,3);
-  c.fillStyle='#0a161d';c.strokeStyle='#ffd23f';c.lineWidth=2;[-12,12].forEach(dx=>{c.beginPath();c.arc(x+dx,y+h+6,5,0,Math.PI*2);c.fill();c.stroke();});
+  c.fillStyle=INK();c.strokeStyle='#ffd23f';c.lineWidth=2;[-12,12].forEach(dx=>{c.beginPath();c.arc(x+dx,y+h+6,5,0,Math.PI*2);c.fill();c.stroke();});
   c.fillStyle=fill>0.5?'#04222b':'#ffd23f';c.font='700 12px "JetBrains Mono",monospace';c.textAlign='center';c.fillText('C'+(i+1),x,y+h-8);c.restore();
   if(v.tilt[i]>0.05&&v.tilt[i]<0.9&&!RM)spray(x-w/2,y+6,1,-60,-20,g.floorY,'#00e5ff');}
  function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}

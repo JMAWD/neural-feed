@@ -429,6 +429,34 @@ def run(browser_name, only_smoke=False):
             assert not errs, errs; ctx.close()
         T('TV mode: opens from header, rotates, channels and pace persist, #tv deep link, Esc exits', t_tv)
 
+        def t_skins():
+            fx = {"editions": [edition('2026-12-01', 2, lesson=2, items=3, rich=True)], "mode": "ok"}
+            ctx, pg, errs = page(fx, w=1440, h=900, reduced=True)
+            assert pg.evaluate('document.documentElement.dataset.skin') is None, 'Neural is the default'
+            pg.locator('[data-k=settings]').click()
+            assert pg.locator('.setbox[role=dialog]').is_visible()
+            assert pg.locator('.skin').count() == 3 and 'BTH' in pg.locator('.setbox').inner_text()
+            assert pg.locator('[data-k=skin-neural]').get_attribute('aria-checked') == 'true'
+            pg.locator('[data-k=skin-bth-campus]').click()
+            assert pg.evaluate('document.documentElement.dataset.skin') == 'bth-campus'
+            assert pg.locator('[data-k=skin-bth-campus]').get_attribute('aria-checked') == 'true'
+            assert pg.locator('.seal').is_visible(), 'BTH seal shows in BTH skins'
+            pg.keyboard.press('Escape'); assert pg.locator('.setdlg').count() == 0
+            assert pg.evaluate('document.activeElement.id') == 'setchip', 'focus returns to the settings button'
+            pg.reload(); pg.wait_for_timeout(500)
+            assert pg.evaluate('document.documentElement.dataset.skin') == 'bth-campus', 'skin persists'
+            pg.locator('[data-k=tvtop]').click(); assert pg.locator('#tv').is_visible()
+            assert pg.evaluate("getComputedStyle(document.querySelector('.tv-rail')).backgroundColor") == 'rgb(5, 80, 100)'
+            pg.keyboard.press('Escape')
+            pg.locator('[data-k=settings]').click(); pg.locator('[data-k=skin-bth-harbour]').click(); pg.locator('[data-k=set-close]').click()
+            assert pg.evaluate("getComputedStyle(document.body).backgroundColor") == 'rgb(4, 56, 74)'
+            pg.locator('[data-k=settings]').click(); pg.locator('[data-k=skin-neural]').click(); pg.keyboard.press('Escape')
+            assert pg.evaluate('document.documentElement.dataset.skin') is None and not pg.locator('.seal').is_visible()
+            pg.evaluate("localStorage.setItem('nf.skin','<b>x')"); pg.reload(); pg.wait_for_timeout(400)
+            assert pg.evaluate('document.documentElement.dataset.skin') is None, 'junk skin value ignored'
+            assert not errs, errs; ctx.close()
+        T('Settings: skins switch, persist, reach TV mode, junk ignored, focus returns', t_skins)
+
         b.close()
     srv.shutdown()
 

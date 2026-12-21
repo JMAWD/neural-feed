@@ -75,6 +75,17 @@ npm install --no-save axe-core@4 && python3 tests/a11y.py   # WCAG A/AA scan of 
 
 GitHub Actions runs all of this on every push and pull request. Chromium is the required gate; Firefox and WebKit also run, as informational jobs.
 
+
+## Skins
+
+The gear button in the header opens Settings, where you pick a skin. The choice is saved on that device and TV mode follows it.
+
+- **Neural** (default): the cyberpunk look, cyan and magenta on black.
+- **BTH Campus**: light, like bth.se. White cards on warm white, petrol blue, gold links.
+- **BTH Harbour**: petrol and gold everywhere. Calm on a big TV.
+
+Every colour in the app is a named CSS variable (`--k<hex>`), so a skin is a colour map plus a small layer that turns off the cyberpunk effects. The BTH skins expect `bth-seal-white.svg` next to `index.html`; it is not in this repo because the BTH seal is BTH's trademark.
+
 ## TV mode
 
 Press **▶ TV** in the header (or open the app with `#tv` at the end of the link) to turn it into a full-screen news wall for a big screen, like a corridor TV at a university.
